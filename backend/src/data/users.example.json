@@ -1,0 +1,14 @@
+[
+  {
+    "username": "admin",
+    "displayName": "admin",
+    "role": "admin",
+    "passwordHash": "scrypt$CONTOH_SALT$CONTOH_HASH_JANGAN_DIPAKAI"
+  },
+  {
+    "username": "lutfi",
+    "displayName": "Lutfi",
+    "role": "drafter",
+    "passwordHash": "scrypt$CONTOH_SALT$CONTOH_HASH_JANGAN_DIPAKAI"
+  }
+]
