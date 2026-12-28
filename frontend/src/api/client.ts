@@ -1,6 +1,7 @@
 import {
   AuthUser,
   CreateDraftResponse,
+  DeleteRowResponse,
   ListRowsResponse,
   ProyekInfo,
   SingleRowResponse
@@ -19,6 +20,9 @@ function friendlyMessage(raw: string | undefined, status: number): string {
 
   if (status === 401) {
     return msg || 'Sesi login Anda sudah berakhir. Silakan login kembali.';
+  }
+  if (status === 403) {
+    return msg || 'Anda tidak memiliki izin untuk melakukan tindakan ini.';
   }
   if (status === 502 || status === 504) {
     if (msg.toLowerCase().includes('timeout')) {
@@ -91,6 +95,29 @@ export const api = {
   createRow: (payload: { no: string; mitra: string; email: string; cc: string; pic: string }) =>
     request<SingleRowResponse>('/api/email-mitra/rows', {
       method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  editRow: (payload: {
+    idKirim?: string;
+    row?: number;
+    matchNo?: string;
+    matchMitra?: string;
+    no?: string;
+    mitra?: string;
+    email: string;
+    cc: string;
+    pic: string;
+    catatan?: string;
+  }) =>
+    request<SingleRowResponse>('/api/email-mitra/rows', {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    }),
+
+  deleteRow: (payload: { idKirim?: string; row?: number; no?: string; mitra?: string }) =>
+    request<DeleteRowResponse>('/api/email-mitra/rows', {
+      method: 'DELETE',
       body: JSON.stringify(payload)
     }),
 

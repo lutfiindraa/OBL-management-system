@@ -58,6 +58,7 @@ export interface EmailMitraRow {
   threadId: string;
   draftUrlCandidates: DraftUrlCandidate[];
   fallbackDraftUrl: string;
+  pernahTerkirim: boolean;
   riwayat: {
     P3: RiwayatItem[];
     P7: RiwayatItem[];
@@ -101,5 +102,19 @@ export interface CreateDraftResponse {
 export interface SingleRowResponse {
   ok: boolean;
   row?: EmailMitraRow;
+  draftReset?: boolean;
+  error?: string;
+}
+
+export interface DeleteRowResponse {
+  ok: boolean;
+  deleted?: {
+    idKirim: string;
+    no: string;
+    customer: string;
+    mitra: string;
+    status: string;
+  };
+  archivedTo?: string;
   error?: string;
 }

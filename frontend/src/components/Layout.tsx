@@ -1,4 +1,4 @@
-import { useState, ReactNode } from 'react';
+import { useEffect, useState, ReactNode } from 'react';
 import {
   BarChart3,
   ChevronDown,
@@ -8,6 +8,8 @@ import {
   FileSpreadsheet,
   LogOut,
   Mail,
+  PanelLeftClose,
+  PanelLeftOpen,
   Send
 } from 'lucide-react';
 import { AuthUser } from '../modules/otomasi/tracking-email-mitra/types';
@@ -32,6 +34,8 @@ interface LayoutProps {
   children: ReactNode;
 }
 
+const SIDEBAR_STORAGE_KEY = 'obl_sidebar_collapsed';
+
 const OBL_SUBPAGES: Array<{ key: RouteKey; label: string }> = [
   { key: 'monitoring-obl-1', label: 'Monitoring OBL 1' },
   { key: 'monitoring-obl-2', label: 'Monitoring OBL 2' },
@@ -42,40 +46,76 @@ const OBL_SUBPAGES: Array<{ key: RouteKey; label: string }> = [
 ];
 
 export function Layout({ user, activeRoute, onNavigate, onLogout, children }: LayoutProps) {
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [oblOpen, setOblOpen] = useState<boolean>(activeRoute.startsWith('monitoring-obl'));
   const initials = (user.displayName || user.username || 'U').slice(0, 2).toUpperCase();
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, String(collapsed));
+    } catch {
+      // abaikan jika localStorage diblokir
+    }
+  }, [collapsed]);
+
+  const handleOblClick = () => {
+    if (collapsed) {
+      onNavigate('monitoring-obl-1');
+    } else {
+      setOblOpen((prev) => !prev);
+    }
+  };
+
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
         <div className="sidebar-header">
-          <div className="brand-mark">
+          <div className="brand-mark" title={collapsed ? 'OBL Management — RSO I TREG III' : undefined}>
             <div className="brand-mark-icon">OBL</div>
-            <div className="brand-mark-text">
-              <strong>OBL Management</strong>
-              <span>RSO I TREG III</span>
-            </div>
+            {!collapsed && (
+              <div className="brand-mark-text">
+                <strong>OBL Management</strong>
+                <span>RSO I TREG III</span>
+              </div>
+            )}
           </div>
+
+          <button
+            type="button"
+            className="sidebar-toggle"
+            onClick={() => setCollapsed((prev) => !prev)}
+            title={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+            aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+          >
+            {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </button>
         </div>
 
         <nav className="sidebar-nav">
           {/* ANALITIK */}
           <div>
-            <div className="nav-section-label">Analitik</div>
+            {!collapsed && <div className="nav-section-label">Analitik</div>}
             <div className="nav-list">
               <button
                 type="button"
                 className={`nav-item ${activeRoute.startsWith('monitoring-obl') ? 'active' : ''}`}
-                onClick={() => setOblOpen((prev) => !prev)}
+                onClick={handleOblClick}
+                title="Monitoring OBL"
               >
                 <span className="nav-item-left">
-                  <BarChart3 size={17} />
-                  <span>Monitoring OBL</span>
+                  <BarChart3 size={18} />
+                  {!collapsed && <span>Monitoring OBL</span>}
                 </span>
-                {oblOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                {!collapsed && (oblOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />)}
               </button>
 
-              {oblOpen && (
+              {!collapsed && oblOpen && (
                 <div className="nav-sublist">
                   {OBL_SUBPAGES.map((item) => (
                     <button
@@ -83,9 +123,9 @@ export function Layout({ user, activeRoute, onNavigate, onLogout, children }: La
                       type="button"
                       className={`nav-subitem ${activeRoute === item.key ? 'active' : ''}`}
                       onClick={() => onNavigate(item.key)}
+                      title={item.label}
                     >
                       <span>{item.label}</span>
-                      <span className="nav-pill-soon">Segera</span>
                     </button>
                   ))}
                 </div>
@@ -95,40 +135,41 @@ export function Layout({ user, activeRoute, onNavigate, onLogout, children }: La
                 type="button"
                 className={`nav-item ${activeRoute === 'npk' ? 'active' : ''}`}
                 onClick={() => onNavigate('npk')}
+                title="NPK"
               >
                 <span className="nav-item-left">
-                  <FileSpreadsheet size={17} />
-                  <span>NPK</span>
+                  <FileSpreadsheet size={18} />
+                  {!collapsed && <span>NPK</span>}
                 </span>
-                <span className="nav-pill-soon">Segera</span>
               </button>
 
               <button
                 type="button"
                 className={`nav-item ${activeRoute === 'precise' ? 'active' : ''}`}
                 onClick={() => onNavigate('precise')}
+                title="PRECISE"
               >
                 <span className="nav-item-left">
-                  <FileCheck2 size={17} />
-                  <span>PRECISE</span>
+                  <FileCheck2 size={18} />
+                  {!collapsed && <span>PRECISE</span>}
                 </span>
-                <span className="nav-pill-soon">Segera</span>
               </button>
             </div>
           </div>
 
           {/* OTOMASI */}
           <div>
-            <div className="nav-section-label">Otomasi</div>
+            {!collapsed && <div className="nav-section-label">Otomasi</div>}
             <div className="nav-list">
               <button
                 type="button"
                 className={`nav-item ${activeRoute === 'tracking-email-mitra' ? 'active' : ''}`}
                 onClick={() => onNavigate('tracking-email-mitra')}
+                title="Tracking Email Mitra"
               >
                 <span className="nav-item-left">
-                  <Mail size={17} />
-                  <span>Tracking Email Mitra</span>
+                  <Mail size={18} />
+                  {!collapsed && <span>Tracking Email Mitra</span>}
                 </span>
               </button>
 
@@ -136,12 +177,12 @@ export function Layout({ user, activeRoute, onNavigate, onLogout, children }: La
                 type="button"
                 className={`nav-item ${activeRoute === 'handover-pm' ? 'active' : ''}`}
                 onClick={() => onNavigate('handover-pm')}
+                title="Handover PM"
               >
                 <span className="nav-item-left">
-                  <Send size={17} />
-                  <span>Handover PM</span>
+                  <Send size={18} />
+                  {!collapsed && <span>Handover PM</span>}
                 </span>
-                <span className="nav-pill-soon">Segera</span>
               </button>
             </div>
           </div>
@@ -149,29 +190,30 @@ export function Layout({ user, activeRoute, onNavigate, onLogout, children }: La
 
         <div className="sidebar-footer">
           <div className="user-box">
-            <div className="user-info">
+            <div className="user-info" title={`${user.displayName} (${user.role})`}>
               <div className="user-avatar">{initials}</div>
-              <div className="user-meta">
-                <strong>{user.displayName}</strong>
-                <span>{user.role}</span>
-              </div>
+              {!collapsed && (
+                <div className="user-meta">
+                  <strong>{user.displayName}</strong>
+                  <span>{user.role}</span>
+                </div>
+              )}
             </div>
             <button
               type="button"
               className="btn-logout"
               onClick={onLogout}
               title="Keluar dari aplikasi"
+              aria-label="Keluar"
             >
               <LogOut size={14} />
-              <span>Keluar</span>
+              {!collapsed && <span>Keluar</span>}
             </button>
           </div>
         </div>
       </aside>
 
-      <main className="main-area">
-        {children}
-      </main>
+      <main className="main-area">{children}</main>
     </div>
   );
 }

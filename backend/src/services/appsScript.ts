@@ -59,7 +59,8 @@ export function resolveDraftUrl(draftInfo?: DraftInfo): { draftUrl: string; fall
 export async function callAppsScript(
   action: string,
   user: string,
-  payload: Record<string, unknown> = {}
+  payload: Record<string, unknown> = {},
+  role?: string
 ): Promise<GasResponse> {
   if (!config.gasWebAppUrl || !config.gasApiToken) {
     throw new Error('GAS_WEB_APP_URL atau GAS_API_TOKEN belum diisi di backend/.env.');
@@ -78,6 +79,7 @@ export async function callAppsScript(
         token: config.gasApiToken,
         action,
         user,
+        role: role || 'drafter',
         payload
       }),
       redirect: 'follow',

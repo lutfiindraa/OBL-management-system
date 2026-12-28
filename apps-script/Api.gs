@@ -2,8 +2,8 @@
  * API WEB APP — TRACKING EMAIL MITRA (Api.gs)
  *
  * Script Properties wajib diisi sebelum digunakan:
- * - SPREADSHEET_ID : 19jzA9Jh5P1GQ3wBYcz-eOTXlzBkMDkX1v2RW7ZScY0k
- * - API_TOKEN      : 574548e7f5c7a983d3a6a7e6d3f2a4a7d6d4e5c7a6d3f2a4d7e6a7c6b5a4d7e6
+ * - SPREADSHEET_ID : 1j6uZSVelqOMArUwj3aLXBn-oksKHI0Xx6esKdpexVY4
+ * - API_TOKEN      : 5734a0049c54bb6c49fb20d8f56994f6fa64b8a63c3fc5dd909ee17e33bdadd4
  *
  * Deploy sebagai Web App:
  * - Execute as: Me (akun utama)
@@ -11,7 +11,9 @@
  */
 
 const SHEET_AUDIT = 'Audit_Log';
+const SHEET_ARSIP = 'Arsip_Tracking';
 const AUDIT_HEADER = ['Waktu', 'User', 'Aksi', 'ID_Kirim / Baris', 'Hasil'];
+const ARSIP_PREFIX_HEADER = ['Waktu Arsip', 'Dihapus Oleh', 'Status Terakhir'];
 const GMAIL_DRAFTS_FALLBACK = 'https://mail.google.com/mail/u/0/#drafts';
 
 /* ---------- ENTRY POINT WEB APP ---------- */
@@ -40,6 +42,7 @@ function doPost(e) {
 
     const action = String(body.action || '').trim();
     const user = String(body.user || 'unknown').trim();
+    const role = String(body.role || 'drafter').trim().toLowerCase();
     const payload = body.payload || {};
 
     // 2. Aksi baca saja (tidak mengubah sheet)
@@ -84,7 +87,7 @@ function doPost(e) {
     }
 
     // 3. Semua aksi yang menulis ke sheet wajib memakai ScriptLock
-    const aksiTulis = ['createRow', 'createDraft', 'refreshRow', 'refreshAll', 'cancelRow'];
+    const aksiTulis = ['createRow', 'editRow', 'deleteRow', 'createDraft', 'refreshRow', 'refreshAll', 'cancelRow'];
     if (aksiTulis.indexOf(action) === -1) {
       return jsonOut_({ ok: false, error: 'Aksi tidak dikenal: ' + action });
     }
@@ -109,6 +112,20 @@ function doPost(e) {
         result = apiCreateRow_(sh, payload);
         targetLabel = 'Baris ' + result.row.row + ' (' + result.row.no + ' - ' + result.row.mitra + ')';
         catatAudit_(ss, user, action, targetLabel, 'OK');
+        return jsonOut_(result);
+      }
+
+      if (action === 'editRow') {
+        result = apiEditRow_(sh, payload);
+        targetLabel = result.targetLabel;
+        catatAudit_(ss, user, 'editRow', targetLabel, 'OK | ' + result.auditDetail);
+        return jsonOut_(result);
+      }
+
+      if (action === 'deleteRow') {
+        result = apiDeleteRow_(ss, sh, payload, user, role);
+        targetLabel = result.targetLabel;
+        catatAudit_(ss, user, 'deleteRow', targetLabel, 'OK | ' + result.auditDetail);
         return jsonOut_(result);
       }
 
@@ -175,8 +192,11 @@ function doPost(e) {
         return jsonOut_({ ok: true, row: formatBaris_(updatedObj) });
       }
     } catch (err) {
-      catatAudit_(ss, user, action, targetLabel, 'GAGAL: ' + err.message);
-      return jsonOut_({ ok: false, error: err.message });
+      const msg = err.message || String(err);
+      catatAudit_(ss, user, action, targetLabel, 'GAGAL: ' + msg);
+      const out = { ok: false, error: msg };
+      if (err.code) out.code = err.code;
+      return jsonOut_(out);
     } finally {
       lock.releaseLock();
     }
@@ -197,6 +217,8 @@ function apiCreateRow_(sh, payload) {
   if (!no || !mitra || !email || !pic) {
     throw new Error('Lengkapi No., Nama Mitra, Email PIC Mitra, dan PIC Drafter.');
   }
+  validasiEmailDaftar_(email, 'Email PIC Mitra', true);
+  validasiEmailDaftar_(cc, 'Email CC Tim', false);
   if (CFG.PIC_DRAFTER.indexOf(pic) === -1) {
     throw new Error('PIC Drafter "' + pic + '" tidak ada di daftar CFG.PIC_DRAFTER.');
   }
@@ -233,6 +255,191 @@ function apiCreateRow_(sh, payload) {
 }
 
 /**
+ * Edit baris tracking:
+ * - Sinkronisasi Gmail terlebih dahulu jika status aktif (mencegah salah anggap Draft Siap belum terkirim).
+ * - Belum pernah terkirim: No., Mitra, Email, CC, PIC dapat diedit; jika ada draft lama maka dihapus & direset.
+ * - Sudah pernah terkirim: hanya Email, CC, PIC, dan Catatan yang dapat diedit.
+ */
+function apiEditRow_(sh, payload) {
+  const row = cariBarisApi_(sh, payload);
+  let r = baca_(sh, row);
+
+  // Sinkronisasi dulu bila status aktif (Draft Siap bisa saja sudah dikirim manual di Gmail)
+  if (AKTIF.indexOf(r[C.STATUS]) > -1) {
+    try {
+      sinkronBaris_(sh, r, hariLibur_());
+      r = baca_(sh, row);
+    } catch (syncErr) {
+      set_(sh, row, C.CATATAN, 'Gagal sinkron sebelum edit: ' + syncErr.message);
+      throw new Error('Gagal memeriksa status Gmail sebelum edit. Coba Refresh dulu. (' + syncErr.message + ')');
+    }
+  }
+
+  const terkirim = pernahTerkirim_(r);
+  const lamaNo = String(r[C.NO] === undefined ? '' : r[C.NO]).trim();
+  const lamaMitra = String(r[C.MITRA] || '').trim();
+  const lamaEmail = String(r[C.EMAIL] || '').trim();
+  const lamaCc = String(r[C.CC] || '').trim();
+  const lamaPic = String(r[C.PIC] || '').trim();
+  const lamaCatatan = String(r[C.CATATAN] || '').trim();
+  const lamaCustomer = String(r[C.CUSTOMER] || '').trim();
+  const lamaPerihal = String(r[C.PERIHAL] || '').trim();
+  const lamaId = String(r[C.ID] || '').trim();
+
+  const baruEmail = String(payload.email !== undefined ? payload.email : lamaEmail).trim();
+  const baruCc = String(payload.cc !== undefined ? payload.cc : lamaCc).trim();
+  const baruPic = String(payload.pic !== undefined ? payload.pic : lamaPic).trim();
+  const baruCatatan = String(payload.catatan !== undefined ? payload.catatan : lamaCatatan).trim();
+
+  validasiEmailDaftar_(baruEmail, 'Email PIC Mitra', true);
+  validasiEmailDaftar_(baruCc, 'Email CC Tim', false);
+  if (!baruPic || CFG.PIC_DRAFTER.indexOf(baruPic) === -1) {
+    throw new Error('PIC Drafter "' + baruPic + '" tidak valid.');
+  }
+
+  const diffs = [];
+  let draftReset = false;
+
+  if (terkirim) {
+    const reqNo = payload.no !== undefined ? String(payload.no).trim() : lamaNo;
+    const reqMitra = payload.mitra !== undefined ? String(payload.mitra).trim() : lamaMitra;
+    if (reqNo !== lamaNo || !sama_(reqMitra, lamaMitra)) {
+      throw new Error('Email sudah pernah terkirim. No. dan Nama Mitra tidak dapat diubah; hanya Email, CC, PIC, dan Catatan.');
+    }
+
+    if (baruEmail !== lamaEmail) { set_(sh, row, C.EMAIL, baruEmail); diffs.push('Email: "' + lamaEmail + '" -> "' + baruEmail + '"'); }
+    if (baruCc !== lamaCc) { set_(sh, row, C.CC, baruCc); diffs.push('CC: "' + lamaCc + '" -> "' + baruCc + '"'); }
+    if (baruPic !== lamaPic) { set_(sh, row, C.PIC, baruPic); diffs.push('PIC: "' + lamaPic + '" -> "' + baruPic + '"'); }
+    if (baruCatatan !== lamaCatatan) { set_(sh, row, C.CATATAN, baruCatatan); diffs.push('Catatan: "' + lamaCatatan + '" -> "' + baruCatatan + '"'); }
+  } else {
+    const baruNo = String(payload.no !== undefined ? payload.no : lamaNo).trim();
+    const baruMitra = String(payload.mitra !== undefined ? payload.mitra : lamaMitra).trim();
+    if (!baruNo || !baruMitra) {
+      throw new Error('No. proyek dan Nama Mitra wajib diisi.');
+    }
+
+    let targetCust = lamaCustomer;
+    let targetPerihal = lamaPerihal;
+    let proyekBaru = null;
+
+    if (baruNo !== lamaNo) {
+      proyekBaru = cariProyek_(baruNo);
+      targetCust = proyekBaru.CUSTOMER;
+      targetPerihal = proyekBaru.PERIHAL;
+    }
+
+    // Cegah duplikasi proyek + mitra (selain baris ini sendiri)
+    const duplikat = semua_(sh).some(x =>
+      x.row !== row &&
+      sama_(x[C.CUSTOMER], targetCust) &&
+      sama_(x[C.PERIHAL], targetPerihal) &&
+      sama_(x[C.MITRA], baruMitra)
+    );
+    if (duplikat) {
+      throw new Error('Proyek + mitra "' + baruMitra + '" sudah punya baris lain.');
+    }
+
+    if (proyekBaru) {
+      set_(sh, row, C.NO, baruNo);
+      set_(sh, row, C.CUSTOMER, proyekBaru.CUSTOMER);
+      set_(sh, row, C.PERIHAL, proyekBaru.PERIHAL);
+      set_(sh, row, C.WITEL, proyekBaru.WITEL);
+      set_(sh, row, C.SEGMEN, proyekBaru.SEGMEN);
+      set_(sh, row, C.LINK, proyekBaru.LINK);
+      diffs.push('No.: "' + lamaNo + '" -> "' + baruNo + '" (Customer: "' + lamaCustomer + '" -> "' + proyekBaru.CUSTOMER + '")');
+    }
+    if (baruMitra !== lamaMitra) { set_(sh, row, C.MITRA, baruMitra); diffs.push('Mitra: "' + lamaMitra + '" -> "' + baruMitra + '"'); }
+    if (baruEmail !== lamaEmail) { set_(sh, row, C.EMAIL, baruEmail); diffs.push('Email: "' + lamaEmail + '" -> "' + baruEmail + '"'); }
+    if (baruCc !== lamaCc) { set_(sh, row, C.CC, baruCc); diffs.push('CC: "' + lamaCc + '" -> "' + baruCc + '"'); }
+    if (baruPic !== lamaPic) { set_(sh, row, C.PIC, baruPic); diffs.push('PIC: "' + lamaPic + '" -> "' + baruPic + '"'); }
+
+    const punyaDraftAtauId = Boolean(
+      r[C.DRAFT] || r[C.ID] || r[C.THREAD] || r[C.T_DRAFT] || r[C.STATUS] === 'Draft Siap'
+    );
+    if (diffs.length > 0 && punyaDraftAtauId) {
+      hapusDraft_(r[C.DRAFT]);
+      [C.ID, C.TAHAP, C.REVISI, C.STATUS, C.SELEKSI, C.T_DRAFT, C.DRAFT, C.THREAD].forEach(col => set_(sh, row, col, ''));
+      set_(sh, row, C.CATATAN, 'Data diubah. Draft lama dihapus, silakan buat draft ulang.');
+      diffs.push('Draft lama & ID_Kirim (' + (lamaId || '-') + ') direset');
+      draftReset = true;
+    }
+  }
+
+  hitungSeleksi_(sh);
+  const after = baca_(sh, row);
+  const targetLabel = (after[C.ID] || lamaId || ('Baris ' + row + ' (' + after[C.NO] + ' - ' + after[C.MITRA] + ')'));
+
+  return {
+    ok: true,
+    row: formatBaris_(after),
+    draftReset: draftReset,
+    targetLabel: targetLabel,
+    auditDetail: diffs.length ? diffs.join('; ') : 'Tidak ada perubahan'
+  };
+}
+
+/**
+ * Hapus baris tracking:
+ * - Sinkronisasi Gmail dulu jika status aktif.
+ * - Baris yang sudah pernah terkirim HANYA boleh dihapus oleh admin.
+ * - Baris disalin ke tab "Arsip_Tracking" sebelum dihapus.
+ * - Draft Gmail dihapus jika masih ada.
+ */
+function apiDeleteRow_(ss, sh, payload, user, role) {
+  const row = cariBarisApi_(sh, payload);
+  let r = baca_(sh, row);
+
+  if (AKTIF.indexOf(r[C.STATUS]) > -1) {
+    try {
+      sinkronBaris_(sh, r, hariLibur_());
+      r = baca_(sh, row);
+    } catch (syncErr) {
+      set_(sh, row, C.CATATAN, 'Gagal sinkron sebelum hapus: ' + syncErr.message);
+      throw new Error('Gagal memeriksa status Gmail sebelum menghapus. Coba Refresh dulu. (' + syncErr.message + ')');
+    }
+  }
+
+  const terkirim = pernahTerkirim_(r);
+  if (terkirim && role !== 'admin') {
+    const err = new Error('Baris ini sudah pernah terkirim. Hanya admin yang boleh menghapusnya.');
+    err.code = 'FORBIDDEN';
+    throw err;
+  }
+
+  const snap = {
+    idKirim: String(r[C.ID] || ''),
+    no: String(r[C.NO] === undefined ? '' : r[C.NO]),
+    customer: String(r[C.CUSTOMER] || ''),
+    mitra: String(r[C.MITRA] || ''),
+    status: String(r[C.STATUS] || 'Belum Ada Draft'),
+    tahap: String(r[C.TAHAP] || '-'),
+    pic: String(r[C.PIC] || '-')
+  };
+
+  arsipkanBaris_(ss, r, user, snap.status);
+  if (r[C.DRAFT]) hapusDraft_(r[C.DRAFT]);
+  sh.deleteRow(row);
+  hitungSeleksi_(sh);
+
+  const targetLabel = snap.idKirim || ('Baris ' + row + ' (' + snap.no + ' - ' + snap.mitra + ')');
+  const auditDetail = 'Diarsipkan ke ' + SHEET_ARSIP +
+    ' | No.: ' + snap.no +
+    ' | Customer: ' + snap.customer +
+    ' | Mitra: ' + snap.mitra +
+    ' | Status: ' + snap.status +
+    ' | Tahap: ' + snap.tahap +
+    ' | PIC: ' + snap.pic;
+
+  return {
+    ok: true,
+    deleted: snap,
+    archivedTo: SHEET_ARSIP,
+    targetLabel: targetLabel,
+    auditDetail: auditDetail
+  };
+}
+
+/**
  * Pencarian baris aman:
  * 1. Jika idKirim tersedia: wajib cari berdasarkan kolom ID_Kirim.
  * 2. Jika belum punya idKirim: gunakan row lalu verifikasi No. dan Nama Mitra
@@ -251,8 +458,8 @@ function cariBarisApi_(sh, payload) {
   }
 
   const rowNum = Number(payload.row);
-  const no = String(payload.no || '').trim();
-  const mitra = String(payload.mitra || '').trim();
+  const no = String(payload.matchNo !== undefined ? payload.matchNo : (payload.no || '')).trim();
+  const mitra = String(payload.matchMitra !== undefined ? payload.matchMitra : (payload.mitra || '')).trim();
   if (!rowNum || rowNum < 2 || rowNum > sh.getLastRow()) {
     throw new Error('Nomor baris tidak valid. Muat ulang data.');
   }
@@ -369,8 +576,75 @@ function formatBaris_(r) {
     threadId: threadId,
     draftUrlCandidates: draftId ? buildDraftCandidates_(draftId, '', threadId) : [],
     fallbackDraftUrl: GMAIL_DRAFTS_FALLBACK,
+    pernahTerkirim: pernahTerkirim_(r),
     riwayat: riwayat
   };
+}
+
+/** True jika baris memiliki waktu kirim atau waktu terima di siklus P3/P7 mana pun. */
+function pernahTerkirim_(r) {
+  for (let rev = 0; rev <= CFG.MAKS_REVISI; rev++) {
+    for (let i = 0; i < TAHAP.length; i++) {
+      const k = kol_(TAHAP[i], rev);
+      if (r[k.kirim] || r[k.balas]) return true;
+    }
+  }
+  return false;
+}
+
+/** Validasi 1 email atau daftar email dipisah koma/titik koma. */
+function validasiEmailDaftar_(nilai, label, wajib) {
+  const teks = String(nilai || '').trim();
+  if (!teks) {
+    if (wajib) throw new Error(label + ' wajib diisi.');
+    return;
+  }
+  const pola = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const bagian = teks.split(/[,;]+/).map(s => s.trim()).filter(Boolean);
+  if (!bagian.length) {
+    if (wajib) throw new Error(label + ' wajib diisi.');
+    return;
+  }
+  if (wajib && bagian.length > 1 && label === 'Email PIC Mitra') {
+    throw new Error('Email PIC Mitra cukup 1 alamat email. Gunakan kolom CC untuk tambahan email.');
+  }
+  const tidakValid = bagian.filter(e => !pola.test(e));
+  if (tidakValid.length) {
+    throw new Error('Format ' + label + ' tidak valid: ' + tidakValid.join(', '));
+  }
+}
+
+/* ---------- ARSIP TRACKING ---------- */
+
+function pastikanSheetArsip_(ss) {
+  let sh = ss.getSheetByName(SHEET_ARSIP);
+  const header = ARSIP_PREFIX_HEADER.concat(judul_());
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_ARSIP);
+    if (sh.getMaxColumns() < header.length) {
+      sh.insertColumnsAfter(sh.getMaxColumns(), header.length - sh.getMaxColumns());
+    }
+    sh.getRange(1, 1, 1, header.length).setValues([header]);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, header.length)
+      .setFontWeight('bold')
+      .setBackground('#5c080e')
+      .setFontColor('#ffffff');
+    sh.setColumnWidth(1, 165);
+    sh.setColumnWidth(2, 120);
+    sh.setColumnWidth(3, 150);
+  }
+  return sh;
+}
+
+function arsipkanBaris_(ss, r, user, statusTerakhir) {
+  const sh = pastikanSheetArsip_(ss);
+  const dataKolom = [];
+  for (let col = 1; col <= LEBAR; col++) {
+    dataKolom.push(r[col] === undefined ? '' : r[col]);
+  }
+  const barisBaru = [formatTanggal_(new Date()), user, statusTerakhir].concat(dataKolom);
+  sh.appendRow(barisBaru);
 }
 
 /**

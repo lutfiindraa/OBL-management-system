@@ -1,4 +1,4 @@
-import { Eye, Inbox, Loader2, Mail, RefreshCw, XCircle } from 'lucide-react';
+import { Eye, Inbox, Loader2, Mail, Pencil, RefreshCw, Trash2, XCircle } from 'lucide-react';
 import { SeleksiBadge, StatusBadge, TahapBadge } from '../../../components/StatusBadge';
 import { EmailMitraRow } from './types';
 
@@ -8,9 +8,12 @@ interface DataTableProps {
   loading: boolean;
   busyGlobal: boolean;
   busyRowKey: string | null;
+  userRole: 'admin' | 'drafter';
   onDraft: (row: EmailMitraRow, tahap: 'P3' | 'P7') => void;
   onRefreshRow: (row: EmailMitraRow) => void;
+  onEditRow: (row: EmailMitraRow) => void;
   onRequestCancel: (row: EmailMitraRow) => void;
+  onRequestDelete: (row: EmailMitraRow) => void;
   onOpenDetail: (row: EmailMitraRow) => void;
 }
 
@@ -26,9 +29,12 @@ export function DataTable({
   loading,
   busyGlobal,
   busyRowKey,
+  userRole,
   onDraft,
   onRefreshRow,
+  onEditRow,
   onRequestCancel,
+  onRequestDelete,
   onOpenDetail
 }: DataTableProps) {
   const anyBusy = busyGlobal || busyRowKey !== null;
@@ -63,15 +69,15 @@ export function DataTable({
           <table className="data-table">
             <thead>
               <tr>
-                <th>ID / No.</th>
-                <th>Proyek</th>
-                <th>Mitra &amp; Kontak</th>
-                <th>Witel &amp; PIC</th>
-                <th>Tahap / Revisi</th>
-                <th>Status &amp; Catatan</th>
-                <th>Seleksi</th>
-                <th>HK (Total)</th>
-                <th>Aksi</th>
+                <th className="col-id-no">No. / ID</th>
+                <th className="col-proyek">Proyek</th>
+                <th className="col-mitra">Mitra &amp; Kontak</th>
+                <th className="col-witel">Witel &amp; PIC</th>
+                <th className="col-tahap">Tahap</th>
+                <th className="col-status">Status &amp; Catatan</th>
+                <th className="col-seleksi">Seleksi</th>
+                <th className="col-hk">HK</th>
+                <th className="col-aksi">Aksi</th>
               </tr>
             </thead>
             <tbody>
@@ -81,6 +87,7 @@ export function DataTable({
                 const isAktif = AKTIF_STATUS.includes(r.status);
                 const isWaiting =
                   r.status === 'Menunggu Balasan' || r.status === 'Dibalas Tanpa Lampiran';
+                const deleteBlocked = r.pernahTerkirim && userRole !== 'admin';
                 const catatanWarn =
                   r.catatan.toLowerCase().includes('peringatan') ||
                   r.catatan.toLowerCase().includes('gagal') ||
@@ -88,52 +95,47 @@ export function DataTable({
 
                 return (
                   <tr key={key}>
-                    <td>
-                      {r.idKirim ? (
-                        <span className="cell-id">{r.idKirim}</span>
-                      ) : (
-                        <span className="badge badge-gray">Belum ada ID</span>
-                      )}
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                        No. {r.no || '-'} · Baris {r.row}
+                    <td className="col-id-no">
+                      <span className="no-badge" title={`Baris sheet: ${r.row}`}>
+                        {r.no || '-'}
+                      </span>
+                      <div
+                        className="id-truncated"
+                        title={r.idKirim || `Baris ${r.row} (belum ada ID_Kirim)`}
+                      >
+                        {r.idKirim || 'Belum ada ID'}
                       </div>
                     </td>
 
-                    <td>
+                    <td className="col-proyek">
                       <div className="cell-project-title">{r.customer || '-'}</div>
                       <div className="cell-sub" title={r.perihal}>
                         {r.perihal || '-'}
                       </div>
                     </td>
 
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{r.mitra || '-'}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{r.email || '-'}</div>
+                    <td className="col-mitra">
+                      <div style={{ fontWeight: 600, wordBreak: 'break-word' }}>
+                        {r.mitra || '-'}
+                      </div>
+                      <div className="cell-email" title={r.email}>
+                        {r.email || '-'}
+                      </div>
                       {r.cc && (
-                        <div
-                          style={{
-                            fontSize: 11,
-                            color: 'var(--text-light)',
-                            maxWidth: 210,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis'
-                          }}
-                          title={`CC: ${r.cc}`}
-                        >
+                        <div className="cell-cc" title={`CC: ${r.cc}`}>
                           CC: {r.cc}
                         </div>
                       )}
                     </td>
 
-                    <td>
+                    <td className="col-witel">
                       <div>{r.witel || '-'}</div>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                        PIC: {r.pic || '-'}
+                        {r.pic || '-'}
                       </div>
                     </td>
 
-                    <td>
+                    <td className="col-tahap">
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
                         <TahapBadge value={r.tahap} />
                         {r.revisi && (
@@ -144,29 +146,28 @@ export function DataTable({
                       </div>
                     </td>
 
-                    <td>
+                    <td className="col-status">
                       <StatusBadge value={r.status} />
                       {r.catatan && (
-                        <div className={`cell-catatan ${catatanWarn ? 'warn' : ''}`}>
+                        <div className={`cell-catatan ${catatanWarn ? 'warn' : ''}`} title={r.catatan}>
                           {r.catatan}
                         </div>
                       )}
                     </td>
 
-                    <td>
+                    <td className="col-seleksi">
                       <SeleksiBadge value={r.seleksi} />
                     </td>
 
-                    <td>
-                      <strong>{r.hkTotal === '' ? '-' : `${r.hkTotal} HK`}</strong>
-                      {(r.hkP3 !== '' || r.hkP7 !== '') && (
-                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                          P3: {r.hkP3 === '' ? '-' : r.hkP3} · P7: {r.hkP7 === '' ? '-' : r.hkP7}
-                        </div>
-                      )}
+                    <td className="col-hk">
+                      <div className="hk-stack">
+                        <strong>{r.hkTotal === '' ? '-' : `${r.hkTotal} HK`}</strong>
+                        <span>P3: {r.hkP3 === '' ? '-' : r.hkP3}</span>
+                        <span>P7: {r.hkP7 === '' ? '-' : r.hkP7}</span>
+                      </div>
                     </td>
 
-                    <td>
+                    <td className="col-aksi">
                       <div className="row-actions">
                         <button
                           type="button"
@@ -180,7 +181,7 @@ export function DataTable({
                           }
                         >
                           {isThisBusy ? <Loader2 size={12} className="spin" /> : <Mail size={12} />}
-                          Draft P3
+                          P3
                         </button>
 
                         <button
@@ -195,7 +196,7 @@ export function DataTable({
                           }
                         >
                           <Mail size={12} />
-                          Draft P7
+                          P7
                         </button>
 
                         <button
@@ -203,10 +204,21 @@ export function DataTable({
                           className="btn btn-secondary btn-sm"
                           disabled={anyBusy}
                           onClick={() => onRefreshRow(r)}
-                          title="Cek status balasan email baris ini"
+                          title="Refresh status balasan email baris ini"
                         >
                           <RefreshCw size={12} className={isThisBusy ? 'spin' : ''} />
                           Refresh
+                        </button>
+
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={anyBusy}
+                          onClick={() => onEditRow(r)}
+                          title="Edit baris ini"
+                        >
+                          <Pencil size={12} />
+                          Edit
                         </button>
 
                         <button
@@ -222,6 +234,21 @@ export function DataTable({
                         >
                           <XCircle size={12} />
                           Batalkan
+                        </button>
+
+                        <button
+                          type="button"
+                          className="btn btn-outline-red btn-sm"
+                          disabled={anyBusy || deleteBlocked}
+                          onClick={() => onRequestDelete(r)}
+                          title={
+                            deleteBlocked
+                              ? 'Hanya admin yang boleh menghapus baris yang sudah pernah terkirim.'
+                              : 'Arsipkan lalu hapus baris ini'
+                          }
+                        >
+                          <Trash2 size={12} />
+                          Hapus
                         </button>
 
                         <button

@@ -79,6 +79,22 @@ export function AddRowModal({
       setError('Lengkapi Nama Mitra, Email PIC Mitra, dan PIC Drafter.');
       return;
     }
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email.trim())) {
+      setError(`Format Email PIC Mitra tidak valid: ${email.trim()}`);
+      return;
+    }
+    if (cc.trim()) {
+      const invalidCc = cc
+        .split(/[,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .filter((e) => !emailRegex.test(e));
+      if (invalidCc.length > 0) {
+        setError(`Format Email CC Tim tidak valid: ${invalidCc.join(', ')}`);
+        return;
+      }
+    }
 
     setSubmitting(true);
     try {
@@ -169,7 +185,7 @@ export function AddRowModal({
             {proyek && (
               <div className="project-preview">
                 <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <CheckCircle2 size={15} color="#15803d" />
+                  <CheckCircle2 size={15} color="#16a34a" />
                   Data Proyek Ditemukan (No. {proyek.no})
                 </strong>
                 <div>

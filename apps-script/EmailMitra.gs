@@ -26,6 +26,16 @@ const WAJIB = [C.NO, C.MITRA, C.EMAIL, C.PIC];
 const LEBAR = C.AKSI_LANJUT;
 const AKTIF = ['Draft Siap', 'Menunggu Balasan', 'Dibalas Tanpa Lampiran'];
 
+/** Mengambil daftar ID_Kirim (huruf kapital) dari tab Arsip_Tracking agar ID baru tidak kembar. */
+function idArsip_() {
+  const arsip = getSpreadsheet_().getSheetByName('Arsip_Tracking');
+  if (!arsip || arsip.getLastRow() < 2) return [];
+  // Kolom 1-3 = Waktu Arsip, Dihapus Oleh, Status Terakhir; kolom 4 = ID_Kirim
+  return arsip.getRange(2, 4, arsip.getLastRow() - 1, 1).getValues()
+    .map(v => String(v[0] || '').trim().toUpperCase())
+    .filter(Boolean);
+}
+
 /** Membuka spreadsheet berdasarkan SPREADSHEET_ID yang disimpan di Script Properties. */
 function getSpreadsheet_() {
   const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
@@ -280,13 +290,13 @@ function buatDraft_(sh, row, tahap) {
     }
   }
 
-  // Kode referensi dibuat sekali per baris dan tidak boleh kembar
+  // Kode referensi dibuat sekali per baris dan tidak boleh kembar (termasuk dengan Arsip_Tracking)
   let ref = r[C.ID];
   if (!ref) {
     const dasar = 'OBL' + r[C.NO] + 'X' + String(r[C.MITRA]).toUpperCase().replace(/[^A-Z0-9]/g, '');
-    const dipakai = semua_(sh).map(x => x[C.ID]);
+    const dipakai = semua_(sh).map(x => String(x[C.ID] || '').toUpperCase()).concat(idArsip_());
     ref = dasar;
-    for (let i = 2; dipakai.indexOf(ref) > -1; i++) ref = dasar + 'V' + i;
+    for (let i = 2; dipakai.indexOf(ref.toUpperCase()) > -1; i++) ref = dasar + 'V' + i;
   }
 
   hapusDraft_(r[C.DRAFT]);

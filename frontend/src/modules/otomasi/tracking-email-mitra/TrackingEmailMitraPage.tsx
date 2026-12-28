@@ -13,10 +13,11 @@ import { api, ApiError } from '../../../api/client';
 import { AddRowModal } from './AddRowModal';
 import { ConfirmModal } from './ConfirmModal';
 import { DataTable, rowKey } from './DataTable';
+import { EditRowModal } from './EditRowModal';
 import { FiltersBar, FilterState } from './FiltersBar';
 import { RowDetailDrawer } from './RowDetailDrawer';
 import { SummaryCards } from './SummaryCards';
-import { DraftInfo, EmailMitraRow, GmailLinkResult } from './types';
+import { AuthUser, DraftInfo, EmailMitraRow, GmailLinkResult } from './types';
 
 const INITIAL_FILTERS: FilterState = {
   search: '',
@@ -24,7 +25,8 @@ const INITIAL_FILTERS: FilterState = {
   pic: '',
   witel: '',
   tahap: '',
-  seleksi: ''
+  seleksi: '',
+  sort: 'no_desc'
 };
 
 const AUTO_REFRESH_SECONDS = 60;
@@ -42,9 +44,18 @@ interface Notice {
   message: string;
 }
 
+function parseNumericNo(no: string): number {
+  const cleaned = String(no || '').trim().replace(/,/g, '.');
+  if (!cleaned) return NaN;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : NaN;
+}
+
 export function TrackingEmailMitraPage({
+  user,
   onSessionExpired
 }: {
+  user: AuthUser;
   onSessionExpired: (msg?: string) => void;
 }) {
   const [rows, setRows] = useState<EmailMitraRow[]>([]);
@@ -67,12 +78,15 @@ export function TrackingEmailMitraPage({
 
   const [filters, setFilters] = useState<FilterState>(INITIAL_FILTERS);
   const [addOpen, setAddOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<EmailMitraRow | null>(null);
   const [detailRow, setDetailRow] = useState<EmailMitraRow | null>(null);
   const [cancelTarget, setCancelTarget] = useState<EmailMitraRow | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<EmailMitraRow | null>(null);
   const [countdown, setCountdown] = useState(AUTO_REFRESH_SECONDS);
 
   const isBusy = busyGlobal || busyRowKey !== null;
-  const pausedForModal = addOpen || cancelTarget !== null || isBusy;
+  const pausedForModal =
+    addOpen || editTarget !== null || cancelTarget !== null || deleteTarget !== null || isBusy;
 
   const isMountedRef = useRef(true);
   useEffect(() => {
@@ -82,29 +96,31 @@ export function TrackingEmailMitraPage({
     };
   }, []);
 
-  const applyListData = useCallback((res: {
-    rows: EmailMitraRow[];
-    summary: Record<string, number>;
-    options: typeof options;
-    picList: string[];
-    updatedAt: string;
-  }) => {
-    setRows(res.rows || []);
-    setSummary(res.summary || {});
-    if (res.options) setOptions(res.options);
-    if (res.picList) setPicList(res.picList);
-    setUpdatedAt(res.updatedAt || '');
-    setCountdown(AUTO_REFRESH_SECONDS);
+  const applyListData = useCallback(
+    (res: {
+      rows: EmailMitraRow[];
+      summary: Record<string, number>;
+      options: typeof options;
+      picList: string[];
+      updatedAt: string;
+    }) => {
+      setRows(res.rows || []);
+      setSummary(res.summary || {});
+      if (res.options) setOptions(res.options);
+      if (res.picList) setPicList(res.picList);
+      setUpdatedAt(res.updatedAt || '');
+      setCountdown(AUTO_REFRESH_SECONDS);
 
-    // Sinkronkan detail drawer jika sedang terbuka
-    setDetailRow((prev) => {
-      if (!prev) return null;
-      const updated = (res.rows || []).find((x) =>
-        prev.idKirim ? x.idKirim === prev.idKirim : x.row === prev.row
-      );
-      return updated || null;
-    });
-  }, []);
+      setDetailRow((prev) => {
+        if (!prev) return null;
+        const updated = (res.rows || []).find((x) =>
+          prev.idKirim ? x.idKirim === prev.idKirim : x.row === prev.row
+        );
+        return updated || null;
+      });
+    },
+    []
+  );
 
   const fetchRows = useCallback(
     async (silent = false) => {
@@ -133,12 +149,10 @@ export function TrackingEmailMitraPage({
     [applyListData, onSessionExpired]
   );
 
-  // Muat awal
   useEffect(() => {
     void fetchRows(false);
   }, [fetchRows]);
 
-  // Auto-refresh tiap 60 detik (dijeda saat modal/aksi sedang berlangsung)
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (pausedForModal) return;
@@ -153,9 +167,9 @@ export function TrackingEmailMitraPage({
     return () => window.clearInterval(timer);
   }, [pausedForModal, fetchRows]);
 
-  const filteredRows = useMemo(() => {
+  const filteredAndSortedRows = useMemo(() => {
     const q = filters.search.trim().toLowerCase();
-    return rows.filter((r) => {
+    const filtered = rows.filter((r) => {
       if (filters.status) {
         const st = r.status || 'Belum Ada Draft';
         if (st !== filters.status) return false;
@@ -184,6 +198,29 @@ export function TrackingEmailMitraPage({
       }
       return true;
     });
+
+    const sorted = [...filtered];
+    sorted.sort((a, b) => {
+      if (filters.sort === 'row_asc') return a.row - b.row;
+      if (filters.sort === 'row_desc') return b.row - a.row;
+
+      const na = parseNumericNo(a.no);
+      const nb = parseNumericNo(b.no);
+      const aValid = !Number.isNaN(na);
+      const bValid = !Number.isNaN(nb);
+
+      if (!aValid && !bValid) return b.row - a.row;
+      if (!aValid) return 1;
+      if (!bValid) return -1;
+
+      if (na !== nb) {
+        return filters.sort === 'no_asc' ? na - nb : nb - na;
+      }
+      // Jika No. sama (beberapa mitra di 1 proyek), urutkan baris terbaru di atas
+      return b.row - a.row;
+    });
+
+    return sorted;
   }, [rows, filters]);
 
   const handleRefreshAll = async () => {
@@ -325,6 +362,47 @@ export function TrackingEmailMitraPage({
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    const key = rowKey(target);
+    setNotice(null);
+    setBusyRowKey(key);
+    try {
+      await api.deleteRow({
+        idKirim: target.idKirim || undefined,
+        row: target.idKirim ? undefined : target.row,
+        no: target.idKirim ? undefined : target.no,
+        mitra: target.idKirim ? undefined : target.mitra
+      });
+      setDeleteTarget(null);
+      if (lastDraft && lastDraft.idKirim === target.idKirim) {
+        setLastDraft(null);
+      }
+      if (detailRow && rowKey(detailRow) === key) {
+        setDetailRow(null);
+      }
+      setNotice({
+        type: 'success',
+        message: `Baris No. ${target.no} (${target.mitra}) berhasil diarsipkan ke Arsip_Tracking lalu dihapus.`
+      });
+      await fetchRows(true);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onSessionExpired(err.message);
+        return;
+      }
+      setDeleteTarget(null);
+      setNotice({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Gagal menghapus baris.'
+      });
+      await fetchRows(true);
+    } finally {
+      setBusyRowKey(null);
+    }
+  };
+
   return (
     <>
       <header className="topbar">
@@ -347,11 +425,7 @@ export function TrackingEmailMitraPage({
             disabled={isBusy}
             onClick={handleRefreshAll}
           >
-            {busyGlobal ? (
-              <Loader2 size={14} className="spin" />
-            ) : (
-              <RefreshCw size={14} />
-            )}
+            {busyGlobal ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
             Refresh Semua
           </button>
 
@@ -454,7 +528,7 @@ export function TrackingEmailMitraPage({
                       href={lastDraft.gmailLink.fallbackDraftUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="btn btn-outline-red btn-sm"
+                      className="btn btn-secondary btn-sm"
                     >
                       <ExternalLink size={12} />
                       Cadangan Folder Draft
@@ -479,14 +553,17 @@ export function TrackingEmailMitraPage({
         />
 
         <DataTable
-          rows={filteredRows}
+          rows={filteredAndSortedRows}
           totalRows={rows.length}
           loading={loading}
           busyGlobal={busyGlobal}
           busyRowKey={busyRowKey}
+          userRole={user.role}
           onDraft={handleDraft}
           onRefreshRow={handleRefreshRow}
+          onEditRow={setEditTarget}
           onRequestCancel={setCancelTarget}
+          onRequestDelete={setDeleteTarget}
           onOpenDetail={setDetailRow}
         />
       </div>
@@ -505,6 +582,28 @@ export function TrackingEmailMitraPage({
         onSessionExpired={onSessionExpired}
       />
 
+      <EditRowModal
+        row={editTarget}
+        picList={picList}
+        onClose={() => setEditTarget(null)}
+        onSaved={async (updated, draftReset) => {
+          if (draftReset) {
+            setLastDraft(null);
+            setNotice({
+              type: 'info',
+              message: `Perubahan untuk ${updated.mitra} (No. ${updated.no}) tersimpan. Draft lama telah dihapus dan ID_Kirim direset — silakan buat draft ulang.`
+            });
+          } else {
+            setNotice({
+              type: 'success',
+              message: `Perubahan untuk ${updated.mitra} (No. ${updated.no}) berhasil disimpan.`
+            });
+          }
+          await fetchRows(true);
+        }}
+        onSessionExpired={onSessionExpired}
+      />
+
       <ConfirmModal
         open={cancelTarget !== null}
         title="Konfirmasi Pembatalan"
@@ -515,10 +614,45 @@ export function TrackingEmailMitraPage({
               })? Jika statusnya "Draft Siap", draft di Gmail juga akan dihapus.`
             : ''
         }
+        confirmLabel="Ya, Batalkan"
+        loadingLabel="Membatalkan..."
         loading={cancelTarget !== null && busyRowKey === rowKey(cancelTarget)}
         onConfirm={handleConfirmCancel}
         onCancel={() => setCancelTarget(null)}
       />
+
+      <ConfirmModal
+        open={deleteTarget !== null}
+        title="Konfirmasi Hapus Baris"
+        confirmLabel="Ya, Arsipkan & Hapus"
+        loadingLabel="Menghapus..."
+        loading={deleteTarget !== null && busyRowKey === rowKey(deleteTarget)}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      >
+        {deleteTarget && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <p style={{ margin: 0, color: 'var(--text-main)', lineHeight: 1.55 }}>
+              Baris berikut akan disalin ke tab <b>Arsip_Tracking</b> sebelum dihapus dari
+              Tracking_Email_Mitra. Draft Gmail (jika ada) juga akan dihapus.
+            </p>
+            <div className="confirm-target-box">
+              <div>
+                <span>No. Proyek</span>
+                <strong>{deleteTarget.no || '-'}</strong>
+              </div>
+              <div>
+                <span>Customer</span>
+                <strong>{deleteTarget.customer || '-'}</strong>
+              </div>
+              <div>
+                <span>Nama Mitra</span>
+                <strong>{deleteTarget.mitra || '-'}</strong>
+              </div>
+            </div>
+          </div>
+        )}
+      </ConfirmModal>
 
       <RowDetailDrawer row={detailRow} onClose={() => setDetailRow(null)} />
     </>

@@ -1,10 +1,13 @@
+import { ReactNode } from 'react';
 import { AlertTriangle, Loader2, X } from 'lucide-react';
 
 interface ConfirmModalProps {
   open: boolean;
   title: string;
-  message: string;
+  message?: string;
+  children?: ReactNode;
   confirmLabel?: string;
+  loadingLabel?: string;
   loading?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -14,7 +17,9 @@ export function ConfirmModal({
   open,
   title,
   message,
+  children,
   confirmLabel = 'Ya, Batalkan',
+  loadingLabel = 'Memproses...',
   loading = false,
   onConfirm,
   onCancel
@@ -34,7 +39,10 @@ export function ConfirmModal({
           </button>
         </div>
         <div className="modal-body">
-          <p style={{ margin: 0, color: 'var(--text-main)', lineHeight: 1.6 }}>{message}</p>
+          {message && (
+            <p style={{ margin: 0, color: 'var(--text-main)', lineHeight: 1.6 }}>{message}</p>
+          )}
+          {children}
         </div>
         <div className="modal-footer">
           <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={loading}>
@@ -44,7 +52,7 @@ export function ConfirmModal({
             {loading ? (
               <>
                 <Loader2 size={14} className="spin" />
-                Membatalkan...
+                {loadingLabel}
               </>
             ) : (
               confirmLabel

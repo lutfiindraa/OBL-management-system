@@ -70,7 +70,7 @@ export default function App() {
 
   const renderPage = () => {
     if (activeRoute === 'tracking-email-mitra') {
-      return <TrackingEmailMitraPage onSessionExpired={handleSessionExpired} />;
+      return <TrackingEmailMitraPage user={user} onSessionExpired={handleSessionExpired} />;
     }
 
     if (activeRoute.startsWith('monitoring-obl-')) {

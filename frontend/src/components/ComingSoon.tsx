@@ -20,7 +20,7 @@ export function ComingSoon({ category, title, description, onBackToActive }: Com
             fontWeight: 700,
             letterSpacing: '1px',
             textTransform: 'uppercase',
-            color: 'var(--telkom-red)',
+            color: 'var(--text-muted)',
             marginBottom: 6
           }}
         >
