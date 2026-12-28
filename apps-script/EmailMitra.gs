@@ -161,7 +161,6 @@ function rapikan_(sh) {
     warna(C.TAHAP, LABEL_TAHAP.P3, '#d3e3fd'), warna(C.TAHAP, LABEL_TAHAP.P7, '#e6d9f7'),
     warna(C.STATUS, 'Draft Siap', '#fff2b3'), warna(C.STATUS, 'Menunggu Balasan', '#cfe2ff'),
     warna(C.STATUS, 'Dibalas Tanpa Lampiran', '#ffd8a8'), warna(C.STATUS, 'Diterima', '#c6efce'),
-    warna(C.STATUS, 'Batal', '#f4c7c3'),
     warna(C.SELEKSI, 'Mitra Dipilih', '#c6efce'), warna(C.SELEKSI, 'Mitra Tidak Dipilih', '#d9d9d9'),
     warna(C.SELEKSI, 'Menunggu Seleksi', '#f1f3f4')
   ]);
@@ -292,7 +291,7 @@ function buatDraft_(sh, row, tahap) {
 
   if (tahap === 'P7') {
     if (!r[kol_('P3', 0).balas]) throw new Error('P7 hanya bisa dibuat setelah SPH (P3) diterima.');
-    if (lain.some(x => (x[C.TAHAP] === LABEL_TAHAP.P7 && x[C.STATUS] !== 'Batal') || x[kol_('P7', 0).balas])) {
+    if (lain.some(x => x[C.TAHAP] === LABEL_TAHAP.P7 || x[kol_('P7', 0).balas])) {
       throw new Error('Proyek ini sudah punya P7 untuk mitra lain.');
     }
   }
@@ -568,7 +567,7 @@ function sinkronBaris_(sh, r, libur) {
   }
 }
 
-/** P7 dianggap berjalan jika sudah pernah dibalas, atau sedang menunggu balasan (draft/batal tidak dihitung). */
+/** P7 dianggap berjalan jika sudah pernah dibalas, atau sedang menunggu balasan (draft tidak dihitung). */
 function p7Jalan_(r) {
   for (let rev = 0; rev <= CFG.MAKS_REVISI; rev++) if (r[kol_('P7', rev).balas]) return true;
   return r[C.TAHAP] === LABEL_TAHAP.P7 && (r[C.STATUS] === 'Menunggu Balasan' || r[C.STATUS] === 'Dibalas Tanpa Lampiran');

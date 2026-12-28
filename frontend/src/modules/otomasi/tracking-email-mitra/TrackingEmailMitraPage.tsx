@@ -60,7 +60,7 @@ export function TrackingEmailMitraPage({
   const [rows, setRows] = useState<EmailMitraRow[]>([]);
   const [summary, setSummary] = useState<Record<string, number>>({});
   const [options, setOptions] = useState({
-    status: ['Belum Ada Draft', 'Draft Siap', 'Menunggu Balasan', 'Dibalas Tanpa Lampiran', 'Diterima', 'Batal'],
+    status: ['Belum Ada Draft', 'Draft Siap', 'Menunggu Balasan', 'Dibalas Tanpa Lampiran', 'Diterima'],
     pic: [] as string[],
     witel: [] as string[],
     tahap: [] as string[],

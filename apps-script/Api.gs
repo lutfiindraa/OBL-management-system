@@ -495,8 +495,7 @@ function buildListResponse_(sh) {
     'Draft Siap': 0,
     'Menunggu Balasan': 0,
     'Dibalas Tanpa Lampiran': 0,
-    'Diterima': 0,
-    'Batal': 0
+    'Diterima': 0
   };
   const witelSet = {};
   const picSet = {};
@@ -523,7 +522,7 @@ function buildListResponse_(sh) {
     options: {
       pic: Object.keys(picSet).sort(),
       witel: Object.keys(witelSet).sort(),
-      status: ['Belum Ada Draft', 'Draft Siap', 'Menunggu Balasan', 'Dibalas Tanpa Lampiran', 'Diterima', 'Batal'],
+      status: ['Belum Ada Draft', 'Draft Siap', 'Menunggu Balasan', 'Dibalas Tanpa Lampiran', 'Diterima'],
       tahap: Object.keys(tahapSet).sort(),
       seleksi: Object.keys(seleksiSet).sort()
     },

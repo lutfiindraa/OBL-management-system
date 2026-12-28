@@ -10,7 +10,6 @@ export function StatusBadge({ value }: BadgeProps) {
   else if (label === 'Menunggu Balasan') cls = 'badge-blue';
   else if (label === 'Dibalas Tanpa Lampiran') cls = 'badge-orange';
   else if (label === 'Diterima') cls = 'badge-green';
-  else if (label === 'Batal') cls = 'badge-red';
 
   return <span className={`badge ${cls}`}>{label}</span>;
 }

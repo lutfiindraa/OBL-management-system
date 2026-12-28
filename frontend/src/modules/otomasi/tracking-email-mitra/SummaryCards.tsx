@@ -10,8 +10,7 @@ const CARDS: Array<{ key: string; label: string; filterVal: string; accent: stri
   { key: 'Draft Siap', label: 'Draft Siap', filterVal: 'Draft Siap', accent: 'accent-draft' },
   { key: 'Menunggu Balasan', label: 'Menunggu Balasan', filterVal: 'Menunggu Balasan', accent: 'accent-wait' },
   { key: 'Dibalas Tanpa Lampiran', label: 'Tanpa Lampiran', filterVal: 'Dibalas Tanpa Lampiran', accent: 'accent-warn' },
-  { key: 'Diterima', label: 'Diterima', filterVal: 'Diterima', accent: 'accent-ok' },
-  { key: 'Batal', label: 'Batal', filterVal: 'Batal', accent: 'accent-cancel' }
+  { key: 'Diterima', label: 'Diterima', filterVal: 'Diterima', accent: 'accent-ok' }
 ];
 
 export function SummaryCards({ summary, selectedStatus, onSelectStatus }: SummaryCardsProps) {
