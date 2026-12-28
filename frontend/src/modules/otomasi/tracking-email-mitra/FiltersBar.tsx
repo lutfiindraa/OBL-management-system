@@ -1,7 +1,5 @@
 import { RotateCcw, Search } from 'lucide-react';
 
-export type SortKey = 'no_desc' | 'no_asc' | 'row_desc' | 'row_asc';
-
 export interface FilterState {
   search: string;
   status: string;
@@ -9,7 +7,6 @@ export interface FilterState {
   witel: string;
   tahap: string;
   seleksi: string;
-  sort: SortKey;
 }
 
 interface FiltersBarProps {
@@ -32,15 +29,14 @@ export function FiltersBar({ filters, options, onChange, onReset }: FiltersBarPr
     Boolean(filters.pic) ||
     Boolean(filters.witel) ||
     Boolean(filters.tahap) ||
-    Boolean(filters.seleksi) ||
-    filters.sort !== 'no_desc';
+    Boolean(filters.seleksi);
 
   const update = <K extends keyof FilterState>(key: K, value: FilterState[K]) => {
     onChange({ ...filters, [key]: value });
   };
 
   return (
-    <section className="card filters-bar" aria-label="Pencarian, filter, dan urutkan">
+    <section className="card filters-bar" aria-label="Pencarian dan filter">
       <div className="filter-search">
         <label className="filter-label" htmlFor="filter-search">
           Pencarian
@@ -150,23 +146,6 @@ export function FiltersBar({ filters, options, onChange, onReset }: FiltersBarPr
               {v}
             </option>
           ))}
-        </select>
-      </div>
-
-      <div className="filter-item filter-sort">
-        <label className="filter-label" htmlFor="filter-sort">
-          Urutkan
-        </label>
-        <select
-          id="filter-sort"
-          className="select"
-          value={filters.sort}
-          onChange={(e) => update('sort', e.target.value as SortKey)}
-        >
-          <option value="no_desc">No. terbesar → terkecil (Proyek terbaru)</option>
-          <option value="no_asc">No. terkecil → terbesar</option>
-          <option value="row_desc">Sheet terbawah → teratas (Pengadaan terbaru)</option>
-          <option value="row_asc">Sheet teratas → terbawah</option>
         </select>
       </div>
 

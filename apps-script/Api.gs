@@ -180,16 +180,17 @@ function doPost(e) {
       if (action === 'cancelRow') {
         const row = cariBarisApi_(sh, payload);
         targetLabel = labelTarget_(sh, row, payload);
+        let hasilBatal = '';
         try {
-          batalkan_(sh, row);
+          hasilBatal = batalkan_(sh, row);
           hitungSeleksi_(sh);
         } catch (err) {
           set_(sh, row, C.CATATAN, err.message);
           throw err;
         }
         const updatedObj = baca_(sh, row);
-        catatAudit_(ss, user, action, targetLabel, 'OK (Batal)');
-        return jsonOut_({ ok: true, row: formatBaris_(updatedObj) });
+        catatAudit_(ss, user, action, targetLabel, 'OK | ' + (hasilBatal || ('Status: ' + (updatedObj[C.STATUS] || 'Belum ada draft'))));
+        return jsonOut_({ ok: true, row: formatBaris_(updatedObj), detail: hasilBatal });
       }
     } catch (err) {
       const msg = err.message || String(err);

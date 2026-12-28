@@ -103,6 +103,7 @@ export interface SingleRowResponse {
   ok: boolean;
   row?: EmailMitraRow;
   draftReset?: boolean;
+  detail?: string;
   error?: string;
 }
 

@@ -161,7 +161,7 @@ export function EditRowModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit}>
+        <form className="modal-form" onSubmit={handleSubmit}>
           <div className="modal-body">
             {isSent ? (
               <div className="alert alert-info" style={{ marginBottom: 14 }}>

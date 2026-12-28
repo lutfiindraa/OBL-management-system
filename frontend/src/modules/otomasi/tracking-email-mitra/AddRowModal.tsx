@@ -135,7 +135,7 @@ export function AddRowModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit}>
+        <form className="modal-form" onSubmit={handleSubmit}>
           <div className="modal-body">
             {error && (
               <div className="alert alert-error" style={{ marginBottom: 14 }}>

@@ -2,14 +2,13 @@ import { useEffect, useState, ReactNode } from 'react';
 import {
   BarChart3,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ClipboardList,
   FileCheck2,
   FileSpreadsheet,
   LogOut,
   Mail,
-  PanelLeftClose,
-  PanelLeftOpen,
   Send
 } from 'lucide-react';
 import { AuthUser } from '../modules/otomasi/tracking-email-mitra/types';
@@ -74,28 +73,19 @@ export function Layout({ user, activeRoute, onNavigate, onLogout, children }: La
 
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
-        <div className="sidebar-header">
-          <div className="brand-mark" title={collapsed ? 'OBL Management — RSO I TREG III' : undefined}>
-            <div className="brand-mark-icon">OBL</div>
-            {!collapsed && (
-              <div className="brand-mark-text">
-                <strong>OBL Management</strong>
-                <span>RSO I TREG III</span>
-              </div>
-            )}
+      <div className={`sidebar-shell ${collapsed ? 'collapsed' : ''}`}>
+        <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
+          <div className="sidebar-header">
+            <div className="brand-mark" title={collapsed ? 'OBL Management — RSO I TREG III' : undefined}>
+              <div className="brand-mark-icon">OBL</div>
+              {!collapsed && (
+                <div className="brand-mark-text">
+                  <strong>OBL Management</strong>
+                  <span>RSO I TREG III</span>
+                </div>
+              )}
+            </div>
           </div>
-
-          <button
-            type="button"
-            className="sidebar-toggle"
-            onClick={() => setCollapsed((prev) => !prev)}
-            title={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
-            aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
-          >
-            {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-          </button>
-        </div>
 
         <nav className="sidebar-nav">
           {/* ANALITIK */}
@@ -211,7 +201,18 @@ export function Layout({ user, activeRoute, onNavigate, onLogout, children }: La
             </button>
           </div>
         </div>
-      </aside>
+        </aside>
+
+        <button
+          type="button"
+          className="sidebar-edge-toggle"
+          onClick={() => setCollapsed((prev) => !prev)}
+          title={collapsed ? 'Perluas navigasi' : 'Ciutkan navigasi'}
+          aria-label={collapsed ? 'Perluas navigasi' : 'Ciutkan navigasi'}
+        >
+          {collapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+        </button>
+      </div>
 
       <main className="main-area">{children}</main>
     </div>

@@ -3,7 +3,7 @@ interface BadgeProps {
 }
 
 export function StatusBadge({ value }: BadgeProps) {
-  const label = value || 'Belum Ada Draft';
+  const label = value || 'Belum ada draft';
   let cls = 'badge-gray';
 
   if (label === 'Draft Siap') cls = 'badge-yellow';

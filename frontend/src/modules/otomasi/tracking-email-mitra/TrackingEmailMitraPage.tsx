@@ -12,7 +12,7 @@ import {
 import { api, ApiError } from '../../../api/client';
 import { AddRowModal } from './AddRowModal';
 import { ConfirmModal } from './ConfirmModal';
-import { DataTable, rowKey } from './DataTable';
+import { DataTable, rowKey, SortKey } from './DataTable';
 import { EditRowModal } from './EditRowModal';
 import { FiltersBar, FilterState } from './FiltersBar';
 import { RowDetailDrawer } from './RowDetailDrawer';
@@ -25,8 +25,7 @@ const INITIAL_FILTERS: FilterState = {
   pic: '',
   witel: '',
   tahap: '',
-  seleksi: '',
-  sort: 'no_desc'
+  seleksi: ''
 };
 
 const AUTO_REFRESH_SECONDS = 60;
@@ -77,6 +76,7 @@ export function TrackingEmailMitraPage({
   const [lastDraft, setLastDraft] = useState<LastDraftBanner | null>(null);
 
   const [filters, setFilters] = useState<FilterState>(INITIAL_FILTERS);
+  const [sort, setSort] = useState<SortKey>('row_desc');
   const [addOpen, setAddOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<EmailMitraRow | null>(null);
   const [detailRow, setDetailRow] = useState<EmailMitraRow | null>(null);
@@ -201,8 +201,8 @@ export function TrackingEmailMitraPage({
 
     const sorted = [...filtered];
     sorted.sort((a, b) => {
-      if (filters.sort === 'row_asc') return a.row - b.row;
-      if (filters.sort === 'row_desc') return b.row - a.row;
+      if (sort === 'row_asc') return a.row - b.row;
+      if (sort === 'row_desc') return b.row - a.row;
 
       const na = parseNumericNo(a.no);
       const nb = parseNumericNo(b.no);
@@ -214,14 +214,14 @@ export function TrackingEmailMitraPage({
       if (!bValid) return -1;
 
       if (na !== nb) {
-        return filters.sort === 'no_asc' ? na - nb : nb - na;
+        return sort === 'no_asc' ? na - nb : nb - na;
       }
       // Jika No. sama (beberapa mitra di 1 proyek), urutkan baris terbaru di atas
       return b.row - a.row;
     });
 
     return sorted;
-  }, [rows, filters]);
+  }, [rows, filters, sort]);
 
   const handleRefreshAll = async () => {
     setNotice(null);
@@ -331,7 +331,7 @@ export function TrackingEmailMitraPage({
     setNotice(null);
     setBusyRowKey(key);
     try {
-      await api.cancelRow({
+      const cancelRes = await api.cancelRow({
         idKirim: target.idKirim || undefined,
         row: target.idKirim ? undefined : target.row,
         no: target.idKirim ? undefined : target.no,
@@ -343,7 +343,9 @@ export function TrackingEmailMitraPage({
       }
       setNotice({
         type: 'success',
-        message: `Siklus aktif untuk ${target.idKirim || target.mitra} berhasil dibatalkan.`
+        message:
+          cancelRes.detail ||
+          `Draft untuk ${target.idKirim || target.mitra} berhasil dibatalkan dan dikembalikan ke tahap sebelumnya.`
       });
       await fetchRows(true);
     } catch (err) {
@@ -559,6 +561,8 @@ export function TrackingEmailMitraPage({
           busyGlobal={busyGlobal}
           busyRowKey={busyRowKey}
           userRole={user.role}
+          sort={sort}
+          onSortChange={setSort}
           onDraft={handleDraft}
           onRefreshRow={handleRefreshRow}
           onEditRow={setEditTarget}
@@ -606,15 +610,15 @@ export function TrackingEmailMitraPage({
 
       <ConfirmModal
         open={cancelTarget !== null}
-        title="Konfirmasi Pembatalan"
+        title="Konfirmasi Batalkan Draft"
         message={
           cancelTarget
-            ? `Apakah Anda yakin ingin membatalkan siklus aktif untuk ${cancelTarget.mitra} (${
+            ? `Batalkan draft untuk ${cancelTarget.mitra} (${
                 cancelTarget.idKirim || `Baris ${cancelTarget.row}`
-              })? Jika statusnya "Draft Siap", draft di Gmail juga akan dihapus.`
+              })? Draft di Gmail akan dihapus dan baris akan mundur satu langkah ke tahap/siklus sebelumnya. Jika ternyata email sudah terkirim di Gmail, pembatalan akan ditolak otomatis.`
             : ''
         }
-        confirmLabel="Ya, Batalkan"
+        confirmLabel="Ya, Batalkan Draft"
         loadingLabel="Membatalkan..."
         loading={cancelTarget !== null && busyRowKey === rowKey(cancelTarget)}
         onConfirm={handleConfirmCancel}

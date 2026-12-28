@@ -1,6 +1,23 @@
-import { Eye, Inbox, Loader2, Mail, Pencil, RefreshCw, Trash2, XCircle } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Eye,
+  Inbox,
+  Loader2,
+  Mail,
+  MoreVertical,
+  Pencil,
+  RefreshCw,
+  Trash2,
+  XCircle
+} from 'lucide-react';
 import { SeleksiBadge, StatusBadge, TahapBadge } from '../../../components/StatusBadge';
 import { EmailMitraRow } from './types';
+
+export type SortKey = 'no_desc' | 'no_asc' | 'row_desc' | 'row_asc';
 
 interface DataTableProps {
   rows: EmailMitraRow[];
@@ -9,6 +26,8 @@ interface DataTableProps {
   busyGlobal: boolean;
   busyRowKey: string | null;
   userRole: 'admin' | 'drafter';
+  sort: SortKey;
+  onSortChange: (next: SortKey) => void;
   onDraft: (row: EmailMitraRow, tahap: 'P3' | 'P7') => void;
   onRefreshRow: (row: EmailMitraRow) => void;
   onEditRow: (row: EmailMitraRow) => void;
@@ -17,10 +36,23 @@ interface DataTableProps {
   onOpenDetail: (row: EmailMitraRow) => void;
 }
 
-const AKTIF_STATUS = ['Draft Siap', 'Menunggu Balasan', 'Dibalas Tanpa Lampiran'];
-
 export function rowKey(row: EmailMitraRow): string {
   return row.idKirim || `row-${row.row}`;
+}
+
+function splitCcEmails(cc: string): string[] {
+  return String(cc || '')
+    .split(/[,;\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+interface MenuPosition {
+  key: string;
+  row: EmailMitraRow;
+  top: number;
+  left: number;
+  openUp: boolean;
 }
 
 export function DataTable({
@@ -30,6 +62,8 @@ export function DataTable({
   busyGlobal,
   busyRowKey,
   userRole,
+  sort,
+  onSortChange,
   onDraft,
   onRefreshRow,
   onEditRow,
@@ -38,14 +72,114 @@ export function DataTable({
   onOpenDetail
 }: DataTableProps) {
   const anyBusy = busyGlobal || busyRowKey !== null;
+  const [openMenu, setOpenMenu] = useState<MenuPosition | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const isNoActive = sort === 'no_desc' || sort === 'no_asc';
+  const isRowActive = sort === 'row_desc' || sort === 'row_asc';
+
+  const handleToggleNo = () => {
+    if (sort === 'no_desc') onSortChange('no_asc');
+    else onSortChange('no_desc');
+  };
+
+  const handleToggleRow = () => {
+    if (sort === 'row_desc') onSortChange('row_asc');
+    else onSortChange('row_desc');
+  };
+
+  useEffect(() => {
+    if (!openMenu) return;
+
+    const close = () => setOpenMenu(null);
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (menuRef.current && menuRef.current.contains(target)) return;
+      if ((e.target as HTMLElement)?.closest?.('[data-row-menu-trigger="true"]')) return;
+      close();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [openMenu]);
+
+  const handleOpenMenu = (row: EmailMitraRow, button: HTMLButtonElement) => {
+    const key = rowKey(row);
+    if (openMenu && openMenu.key === key) {
+      setOpenMenu(null);
+      return;
+    }
+    const rect = button.getBoundingClientRect();
+    const menuWidth = 190;
+    const estimatedHeight = row.status === 'Draft Siap' ? 96 : 56;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < estimatedHeight + 16 && rect.top > estimatedHeight + 16;
+
+    const left = Math.min(
+      Math.max(12, rect.right - menuWidth),
+      window.innerWidth - menuWidth - 12
+    );
+    const top = openUp ? rect.top - 6 : rect.bottom + 6;
+
+    setOpenMenu({ key, row, top, left, openUp });
+  };
+
+  const renderSortIcon = (active: boolean, desc: boolean) => {
+    if (!active) return <ArrowUpDown size={13} />;
+    return desc ? <ArrowDown size={13} /> : <ArrowUp size={13} />;
+  };
 
   return (
     <section className="card">
       <div className="table-header-row">
         <strong>Daftar Tracking Email Mitra</strong>
-        <span>
-          Menampilkan <b>{rows.length}</b> dari <b>{totalRows}</b> baris
-        </span>
+
+        <div className="table-header-right">
+          <div className="sort-group" role="group" aria-label="Urutkan tabel">
+            <button
+              type="button"
+              className={`sort-btn ${isNoActive ? 'active' : ''}`}
+              onClick={handleToggleNo}
+              title={
+                sort === 'no_desc'
+                  ? 'No. terbesar ke terkecil (klik untuk balik arah)'
+                  : 'Urutkan berdasarkan No. proyek (klik untuk balik arah)'
+              }
+            >
+              {renderSortIcon(isNoActive, sort === 'no_desc')}
+              <span>No.</span>
+            </button>
+
+            <button
+              type="button"
+              className={`sort-btn ${isRowActive ? 'active' : ''}`}
+              onClick={handleToggleRow}
+              title={
+                sort === 'row_desc'
+                  ? 'Baris terbaru (paling bawah di sheet) di atas — klik untuk balik arah'
+                  : 'Urutkan berdasarkan posisi baris sheet (klik untuk balik arah)'
+              }
+            >
+              {renderSortIcon(isRowActive, sort === 'row_desc')}
+              <span>Baris</span>
+            </button>
+          </div>
+
+          <span className="table-count">
+            Menampilkan <b>{rows.length}</b> dari <b>{totalRows}</b> baris
+          </span>
+        </div>
       </div>
 
       <div className="table-wrap">
@@ -77,17 +211,17 @@ export function DataTable({
                 <th className="col-status">Status &amp; Catatan</th>
                 <th className="col-seleksi">Seleksi</th>
                 <th className="col-hk">HK</th>
-                <th className="col-aksi">Aksi</th>
+                <th className="col-aksi-oto">Aksi Otomasi</th>
+                <th className="col-aksi-lanjut">Aksi Lanjutan</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => {
                 const key = rowKey(r);
                 const isThisBusy = busyRowKey === key;
-                const isAktif = AKTIF_STATUS.includes(r.status);
                 const isWaiting =
                   r.status === 'Menunggu Balasan' || r.status === 'Dibalas Tanpa Lampiran';
-                const deleteBlocked = r.pernahTerkirim && userRole !== 'admin';
+                const ccList = splitCcEmails(r.cc);
                 const catatanWarn =
                   r.catatan.toLowerCase().includes('peringatan') ||
                   r.catatan.toLowerCase().includes('gagal') ||
@@ -115,22 +249,32 @@ export function DataTable({
                     </td>
 
                     <td className="col-mitra">
-                      <div style={{ fontWeight: 600, wordBreak: 'break-word' }}>
+                      <div className="cell-mitra-name" title={r.mitra}>
                         {r.mitra || '-'}
                       </div>
-                      <div className="cell-email" title={r.email}>
+                      <div className="cell-email-single" title={r.email}>
                         {r.email || '-'}
                       </div>
-                      {r.cc && (
-                        <div className="cell-cc" title={`CC: ${r.cc}`}>
-                          CC: {r.cc}
+                      {ccList.length > 0 && (
+                        <div className="cell-cc-list">
+                          {ccList.map((ccEmail, idx) => (
+                            <div
+                              key={`${key}-cc-${idx}`}
+                              className="cell-cc-item"
+                              title={`CC: ${ccEmail}`}
+                            >
+                              <span className="cell-cc-tag">CC:</span> {ccEmail}
+                            </div>
+                          ))}
                         </div>
                       )}
                     </td>
 
                     <td className="col-witel">
-                      <div>{r.witel || '-'}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      <div className="cell-witel" title={r.witel}>
+                        {r.witel || '-'}
+                      </div>
+                      <div className="cell-pic" title={r.pic}>
                         {r.pic || '-'}
                       </div>
                     </td>
@@ -167,98 +311,86 @@ export function DataTable({
                       </div>
                     </td>
 
-                    <td className="col-aksi">
-                      <div className="row-actions">
+                    <td className="col-aksi-oto">
+                      <div className="oto-actions">
                         <button
                           type="button"
-                          className="btn btn-p3 btn-sm"
+                          className="btn btn-p3 btn-sm btn-action-oto"
                           disabled={anyBusy || isWaiting}
                           onClick={() => onDraft(r, 'P3')}
                           title={
                             isWaiting
-                              ? 'Siklus aktif belum dibalas. Tunggu balasan atau batalkan dulu.'
+                              ? 'Siklus aktif belum dibalas. Tunggu balasan dulu.'
                               : 'Buat Draft email P3 (SPH)'
                           }
                         >
                           {isThisBusy ? <Loader2 size={12} className="spin" /> : <Mail size={12} />}
-                          P3
+                          DRAFT P3
                         </button>
 
                         <button
                           type="button"
-                          className="btn btn-p7 btn-sm"
+                          className="btn btn-p7 btn-sm btn-action-oto"
                           disabled={anyBusy || isWaiting}
                           onClick={() => onDraft(r, 'P7')}
                           title={
                             isWaiting
-                              ? 'Siklus aktif belum dibalas. Tunggu balasan atau batalkan dulu.'
+                              ? 'Siklus aktif belum dibalas. Tunggu balasan dulu.'
                               : 'Buat Draft email P7 (SKM)'
                           }
                         >
                           <Mail size={12} />
-                          P7
+                          DRAFT P7
                         </button>
+                      </div>
+                    </td>
 
+                    <td className="col-aksi-lanjut">
+                      <div className="icon-actions">
                         <button
                           type="button"
-                          className="btn btn-secondary btn-sm"
+                          className="icon-btn"
                           disabled={anyBusy}
                           onClick={() => onRefreshRow(r)}
                           title="Refresh status balasan email baris ini"
+                          aria-label="Refresh baris"
                         >
-                          <RefreshCw size={12} className={isThisBusy ? 'spin' : ''} />
-                          Refresh
+                          <RefreshCw size={15} className={isThisBusy ? 'spin' : ''} />
                         </button>
 
                         <button
                           type="button"
-                          className="btn btn-secondary btn-sm"
+                          className="icon-btn"
+                          onClick={() => onOpenDetail(r)}
+                          title="Detail & riwayat Baru s.d. Revisi 5"
+                          aria-label="Detail baris"
+                        >
+                          <Eye size={15} />
+                        </button>
+
+                        <button
+                          type="button"
+                          className="icon-btn"
                           disabled={anyBusy}
                           onClick={() => onEditRow(r)}
                           title="Edit baris ini"
+                          aria-label="Edit baris"
                         >
-                          <Pencil size={12} />
-                          Edit
+                          <Pencil size={15} />
                         </button>
 
                         <button
                           type="button"
-                          className="btn btn-outline-red btn-sm"
-                          disabled={anyBusy || !isAktif}
-                          onClick={() => onRequestCancel(r)}
-                          title={
-                            isAktif
-                              ? 'Batalkan siklus aktif pada baris ini'
-                              : 'Hanya siklus aktif yang bisa dibatalkan'
-                          }
+                          className={`icon-btn ${openMenu?.key === key ? 'active' : ''}`}
+                          data-row-menu-trigger="true"
+                          disabled={anyBusy}
+                          onClick={(e) => handleOpenMenu(r, e.currentTarget)}
+                          title="Menu lainnya"
+                          aria-label="Menu lainnya"
+                          aria-haspopup="menu"
+                          aria-expanded={openMenu?.key === key}
                         >
-                          <XCircle size={12} />
-                          Batalkan
-                        </button>
-
-                        <button
-                          type="button"
-                          className="btn btn-outline-red btn-sm"
-                          disabled={anyBusy || deleteBlocked}
-                          onClick={() => onRequestDelete(r)}
-                          title={
-                            deleteBlocked
-                              ? 'Hanya admin yang boleh menghapus baris yang sudah pernah terkirim.'
-                              : 'Arsipkan lalu hapus baris ini'
-                          }
-                        >
-                          <Trash2 size={12} />
-                          Hapus
-                        </button>
-
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => onOpenDetail(r)}
-                          title="Lihat detail & riwayat Baru s.d. Revisi 5"
-                        >
-                          <Eye size={13} />
-                          Detail
+                          <MoreVertical size={15} />
                         </button>
                       </div>
                     </td>
@@ -269,6 +401,62 @@ export function DataTable({
           </table>
         )}
       </div>
+
+      {openMenu &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className="floating-menu"
+            role="menu"
+            style={{
+              top: openMenu.top,
+              left: openMenu.left,
+              transform: openMenu.openUp ? 'translateY(-100%)' : undefined
+            }}
+          >
+            {openMenu.row.status === 'Draft Siap' && (
+              <button
+                type="button"
+                className="floating-menu-item warn"
+                role="menuitem"
+                onClick={() => {
+                  const target = openMenu.row;
+                  setOpenMenu(null);
+                  onRequestCancel(target);
+                }}
+              >
+                <XCircle size={15} />
+                <span>Batalkan Draft</span>
+              </button>
+            )}
+
+            {(() => {
+              const deleteBlocked = openMenu.row.pernahTerkirim && userRole !== 'admin';
+              return (
+                <button
+                  type="button"
+                  className="floating-menu-item danger"
+                  role="menuitem"
+                  disabled={deleteBlocked}
+                  title={
+                    deleteBlocked
+                      ? 'Hanya admin yang boleh menghapus baris yang sudah pernah terkirim.'
+                      : 'Arsipkan lalu hapus baris ini'
+                  }
+                  onClick={() => {
+                    const target = openMenu.row;
+                    setOpenMenu(null);
+                    onRequestDelete(target);
+                  }}
+                >
+                  <Trash2 size={15} />
+                  <span>{deleteBlocked ? 'Hapus (Khusus Admin)' : 'Hapus Baris'}</span>
+                </button>
+              );
+            })()}
+          </div>,
+          document.body
+        )}
     </section>
   );
 }

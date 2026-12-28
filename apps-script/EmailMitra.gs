@@ -215,7 +215,14 @@ function handleSheetEdit(e) {
           set_(sh, row, col, '');
           if (aksi === 'BUAT DRAFT P3 (SPH)') buatDraft_(sh, row, 'P3');
           if (aksi === 'BUAT DRAFT P7 (SKM)') buatDraft_(sh, row, 'P7');
-          if (aksi === 'BATALKAN STATUS TAHAP AKTIF') batalkan_(sh, row);
+          if (aksi === 'BATALKAN STATUS TAHAP AKTIF') {
+            const hasilBatal = batalkan_(sh, row);
+            if (typeof catatAudit_ === 'function') {
+              const rNow = baca_(sh, row);
+              const oleh = (e && e.user && e.user.getEmail && e.user.getEmail()) ? e.user.getEmail() : 'Spreadsheet';
+              catatAudit_(getSpreadsheet_(), oleh, 'cancelRow:sheet', rNow[C.ID] || ('Baris ' + row), 'OK | ' + hasilBatal);
+            }
+          }
           if (aksi === 'REFRESH (BARIS INI)') sinkronBaris_(sh, baca_(sh, row), hariLibur_());
           if (aksi === 'REFRESH (SEMUA BARIS)') sinkronSemua_();
         });
@@ -342,12 +349,65 @@ function subjek_(r, ref) {
 }
 
 function batalkan_(sh, row) {
-  const r = baca_(sh, row);
-  if (AKTIF.indexOf(r[C.STATUS]) === -1) throw new Error('Tidak ada siklus aktif untuk dibatalkan.');
-  if (r[C.STATUS] === 'Draft Siap') hapusDraft_(r[C.DRAFT]);
-  set_(sh, row, C.STATUS, 'Batal');
-  set_(sh, row, C.DRAFT, '');
-  set_(sh, row, C.CATATAN, 'Dibatalkan');
+  let r = baca_(sh, row);
+  if (r[C.STATUS] !== 'Draft Siap') {
+    if (r[C.STATUS] === 'Menunggu Balasan' || r[C.STATUS] === 'Dibalas Tanpa Lampiran' || r[C.STATUS] === 'Diterima') {
+      throw new Error('Email sudah terkirim dan tidak bisa dibatalkan. Jika tidak jadi dipakai, hapus baris ini (khusus admin).');
+    }
+    throw new Error('Pembatalan hanya bisa dilakukan saat status "Draft Siap".');
+  }
+
+  // Jalankan sinkronisasi dulu: Draft Siap bisa saja sudah dikirim di Gmail
+  sinkronBaris_(sh, r, hariLibur_());
+  r = baca_(sh, row);
+  if (r[C.STATUS] !== 'Draft Siap') {
+    throw new Error('Draft ini ternyata sudah terkirim di Gmail (status: ' + (r[C.STATUS] || '-') + '). Pembatalan ditolak. Jika tidak jadi dipakai, hapus baris ini (khusus admin).');
+  }
+
+  const tahapKode = String(r[C.TAHAP] || '').slice(0, 2);
+  const rev = SIKLUS.indexOf(r[C.REVISI]);
+  if (TAHAP.indexOf(tahapKode) === -1 || rev < 0) {
+    throw new Error('Tahap atau siklus draft tidak valid untuk dibatalkan.');
+  }
+
+  hapusDraft_(r[C.DRAFT]);
+
+  let hasilLabel = '';
+  if (tahapKode === 'P3' && rev === 0) {
+    // a. Draft P3 pertama: kosongkan Status, Tahap, Siklus, Thread_ID, Draft_ID, Waktu Draft; pertahankan ID_Kirim
+    set_(sh, row, C.STATUS, '');
+    set_(sh, row, C.TAHAP, '');
+    set_(sh, row, C.REVISI, '');
+    set_(sh, row, C.THREAD, '');
+    set_(sh, row, C.DRAFT, '');
+    set_(sh, row, C.T_DRAFT, '');
+    set_(sh, row, C.CATATAN, 'Draft P3 (Baru) dibatalkan.');
+    hasilLabel = 'Draft P3 (Baru) dibatalkan -> Belum ada draft';
+  } else if (tahapKode === 'P7' && rev === 0) {
+    // b. Draft P7 pertama: kembali ke P3 siklus terakhir, status Diterima
+    let revP3 = 0;
+    for (let i = CFG.MAKS_REVISI; i >= 0; i--) {
+      if (r[kol_('P3', i).balas]) { revP3 = i; break; }
+    }
+    set_(sh, row, C.TAHAP, LABEL_TAHAP.P3);
+    set_(sh, row, C.REVISI, SIKLUS[revP3]);
+    set_(sh, row, C.STATUS, 'Diterima');
+    set_(sh, row, C.DRAFT, '');
+    set_(sh, row, C.T_DRAFT, '');
+    set_(sh, row, C.CATATAN, 'Draft P7 (Baru) dibatalkan, kembali ke P3 (' + SIKLUS[revP3] + ').');
+    hasilLabel = 'Draft P7 (Baru) dibatalkan -> kembali ke P3 (' + SIKLUS[revP3] + ')';
+  } else {
+    // c. Draft revisi: kembali ke siklus sebelumnya pada tahap yang sama, status Diterima
+    const prevRev = rev - 1;
+    set_(sh, row, C.REVISI, SIKLUS[prevRev]);
+    set_(sh, row, C.STATUS, 'Diterima');
+    set_(sh, row, C.DRAFT, '');
+    set_(sh, row, C.T_DRAFT, '');
+    set_(sh, row, C.CATATAN, 'Draft ' + tahapKode + ' (' + SIKLUS[rev] + ') dibatalkan, kembali ke ' + SIKLUS[prevRev] + '.');
+    hasilLabel = 'Draft ' + tahapKode + ' (' + SIKLUS[rev] + ') dibatalkan -> kembali ke ' + SIKLUS[prevRev];
+  }
+
+  return hasilLabel;
 }
 
 function hapusDraft_(draftId) {
