@@ -2,8 +2,8 @@
  * API WEB APP — TRACKING EMAIL MITRA (Api.gs)
  *
  * Script Properties wajib diisi sebelum digunakan:
- * - SPREADSHEET_ID : 1j6uZSVelqOMArUwj3aLXBn-oksKHI0Xx6esKdpexVY4
- * - API_TOKEN      : 5734a0049c54bb6c49fb20d8f56994f6fa64b8a63c3fc5dd909ee17e33bdadd4
+ * - SPREADSHEET_ID : ...........
+ * - API_TOKEN      : ..........
  *
  * Deploy sebagai Web App:
  * - Execute as: Me (akun utama)
