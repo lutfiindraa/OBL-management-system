@@ -1,6 +1,11 @@
 import { Router, Response } from 'express';
 import { AuthenticatedRequest, requireFreshRoles, requireReadRoles } from '../middleware/auth';
 import { callAppsScript, DraftInfo, resolveDraftUrl } from '../services/appsScript';
+import {
+  getTrackingRowsCached,
+  invalidateTrackingCache,
+  setTrackingCache
+} from '../services/trackingCache';
 
 const router = Router();
 
@@ -10,10 +15,10 @@ function sessionUserLabel(req: AuthenticatedRequest): string {
   return u.name ? `${u.name} (${u.email})` : u.email;
 }
 
-// BACA data: semua role aktif (cache maksimal 10 detik)
+// BACA data: cek izin per request, lalu gunakan cache bersama 30 detik
 router.get('/rows', requireReadRoles(['viewer', 'drafter', 'admin', 'owner']), async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const result = await callAppsScript('listRows', sessionUserLabel(req), {}, req.authUser!.role);
+    const result = await getTrackingRowsCached(sessionUserLabel(req), req.authUser!.role);
     res.status(result.ok ? 200 : result.code === 'FORBIDDEN' ? 403 : 400).json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal mengambil data.' });
@@ -93,6 +98,7 @@ router.post('/rows', requireFreshRoles(['drafter', 'admin', 'owner']), async (re
     }
 
     const result = await callAppsScript('createRow', sessionUserLabel(req), payload, currentUser.role);
+    if (result.ok) invalidateTrackingCache();
     res.status(result.ok ? 201 : result.code === 'FORBIDDEN' ? 403 : 400).json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal menambah baris.' });
@@ -135,6 +141,7 @@ router.put('/rows', requireFreshRoles(['drafter', 'admin', 'owner']), async (req
     if (req.body?.catatan !== undefined) payload.catatan = String(req.body.catatan).trim();
 
     const result = await callAppsScript('editRow', sessionUserLabel(req), payload, req.authUser!.role);
+    if (result.ok) invalidateTrackingCache();
     res.status(result.ok ? 200 : result.code === 'FORBIDDEN' ? 403 : 400).json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal mengubah baris.' });
@@ -157,6 +164,7 @@ router.delete('/rows', requireFreshRoles(['drafter', 'admin', 'owner']), async (
       res.status(status).json(result);
       return;
     }
+    invalidateTrackingCache();
     res.json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal menghapus baris.' });
@@ -181,6 +189,7 @@ router.post('/draft', requireFreshRoles(['drafter', 'admin', 'owner']), async (r
 
     const result = await callAppsScript('createDraft', sessionUserLabel(req), payload, req.authUser!.role);
     if (result.ok) {
+      invalidateTrackingCache();
       const draftInfo = result.draftInfo as DraftInfo | undefined;
       result.gmailLink = resolveDraftUrl(draftInfo);
     }
@@ -200,6 +209,7 @@ router.post('/refresh', requireFreshRoles(['drafter', 'admin', 'owner']), async 
     };
 
     const result = await callAppsScript('refreshRow', sessionUserLabel(req), payload, req.authUser!.role);
+    if (result.ok) invalidateTrackingCache();
     res.status(result.ok ? 200 : result.code === 'FORBIDDEN' ? 403 : 400).json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal refresh baris.' });
@@ -209,6 +219,10 @@ router.post('/refresh', requireFreshRoles(['drafter', 'admin', 'owner']), async 
 router.post('/refresh-all', requireFreshRoles(['drafter', 'admin', 'owner']), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const result = await callAppsScript('refreshAll', sessionUserLabel(req), {}, req.authUser!.role);
+    if (result.ok) {
+      invalidateTrackingCache();
+      setTrackingCache(result);
+    }
     res.status(result.ok ? 200 : result.code === 'FORBIDDEN' ? 403 : 400).json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal refresh semua baris.' });
@@ -225,6 +239,7 @@ router.post('/cancel', requireFreshRoles(['drafter', 'admin', 'owner']), async (
     };
 
     const result = await callAppsScript('cancelRow', sessionUserLabel(req), payload, req.authUser!.role);
+    if (result.ok) invalidateTrackingCache();
     res.status(result.ok ? 200 : result.code === 'FORBIDDEN' ? 403 : 400).json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal membatalkan baris.' });

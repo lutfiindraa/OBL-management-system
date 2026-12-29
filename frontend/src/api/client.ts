@@ -117,6 +117,12 @@ export const api = {
       method: 'POST'
     }),
 
+  updateProfile: (gmailDelegationUrl: string) =>
+    request<{ ok: boolean; user: AuthUser }>('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ gmailDelegationUrl })
+    }),
+
   listRows: () => request<ListRowsResponse>('/api/email-mitra/rows'),
 
   lookupProject: (no: string) =>

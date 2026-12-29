@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { api } from './api/client';
 import { ComingSoon } from './components/ComingSoon';
 import { Layout, RouteKey, SimpleHeader } from './components/Layout';
+import { ProfileModal } from './components/ProfileModal';
 import { TrackingEmailMitraPage } from './modules/otomasi/tracking-email-mitra/TrackingEmailMitraPage';
 import { AuthUser } from './modules/otomasi/tracking-email-mitra/types';
 import { AccountStatusPage } from './pages/AccountStatusPage';
@@ -15,6 +16,7 @@ export default function App() {
   const [sessionMessage, setSessionMessage] = useState('');
   const [activeRoute, setActiveRoute] = useState<RouteKey>('tracking-email-mitra');
   const [pendingCount, setPendingCount] = useState(0);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const refreshMe = useCallback(async () => {
     try {
@@ -149,6 +151,7 @@ export default function App() {
           user={user}
           onSessionExpired={handleSessionExpired}
           onAccountBlocked={refreshMe}
+          onOpenProfile={() => setProfileOpen(true)}
         />
       );
     }
@@ -209,14 +212,25 @@ export default function App() {
   };
 
   return (
-    <Layout
-      user={user}
-      activeRoute={activeRoute}
-      pendingCount={pendingCount}
-      onNavigate={setActiveRoute}
-      onLogout={handleLogout}
-    >
-      {renderPage()}
-    </Layout>
+    <>
+      <Layout
+        user={user}
+        activeRoute={activeRoute}
+        pendingCount={pendingCount}
+        onNavigate={setActiveRoute}
+        onOpenProfile={() => setProfileOpen(true)}
+        onLogout={handleLogout}
+      >
+        {renderPage()}
+      </Layout>
+
+      <ProfileModal
+        open={profileOpen}
+        user={user}
+        onClose={() => setProfileOpen(false)}
+        onUpdated={(updatedUser) => setUser(updatedUser)}
+        onSessionExpired={handleSessionExpired}
+      />
+    </>
   );
 }

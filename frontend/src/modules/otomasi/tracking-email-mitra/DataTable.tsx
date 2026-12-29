@@ -15,6 +15,7 @@ import {
   XCircle
 } from 'lucide-react';
 import { SeleksiBadge, StatusBadge, TahapBadge } from '../../../components/StatusBadge';
+import { getCarryoverYear, getEarliestSendInfo } from './dateUtils';
 import { EmailMitraRow, UserRole } from './types';
 
 export type SortKey = 'no_desc' | 'no_asc' | 'row_desc' | 'row_asc';
@@ -22,6 +23,8 @@ export type SortKey = 'no_desc' | 'no_asc' | 'row_desc' | 'row_asc';
 interface DataTableProps {
   rows: EmailMitraRow[];
   totalRows: number;
+  currentYear: string;
+  activeYearFilter: string;
   loading: boolean;
   busyGlobal: boolean;
   busyRowKey: string | null;
@@ -58,6 +61,8 @@ interface MenuPosition {
 export function DataTable({
   rows,
   totalRows,
+  currentYear,
+  activeYearFilter,
   loading,
   busyGlobal,
   busyRowKey,
@@ -224,6 +229,10 @@ export function DataTable({
                 const isWaiting =
                   r.status === 'Menunggu Balasan' || r.status === 'Dibalas Tanpa Lampiran';
                 const ccList = splitCcEmails(r.cc);
+                const earliest = getEarliestSendInfo(r);
+                const carryoverYear =
+                  activeYearFilter === currentYear ? getCarryoverYear(r, currentYear) : null;
+                const showUnsentTag = activeYearFilter === currentYear && !earliest;
                 const catatanWarn =
                   r.catatan.toLowerCase().includes('peringatan') ||
                   r.catatan.toLowerCase().includes('gagal') ||
@@ -241,6 +250,22 @@ export function DataTable({
                       >
                         {r.idKirim || 'Belum ada ID'}
                       </div>
+                      {carryoverYear && (
+                        <div
+                          className="period-flag period-flag-carryover"
+                          title={`Baris belum selesai dari tahun ${carryoverYear} (waktu kirim paling awal)`}
+                        >
+                          Dari {carryoverYear}
+                        </div>
+                      )}
+                      {showUnsentTag && (
+                        <div
+                          className="period-flag period-flag-unsent"
+                          title="Belum pernah terkirim — tetap ditampilkan pada tahun berjalan"
+                        >
+                          Belum kirim
+                        </div>
+                      )}
                     </td>
 
                     <td className="col-proyek">

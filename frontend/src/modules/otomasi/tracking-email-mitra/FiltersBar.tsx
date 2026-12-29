@@ -1,6 +1,9 @@
 import { RotateCcw, Search } from 'lucide-react';
+import { formatMonthLabel } from './dateUtils';
 
 export interface FilterState {
+  tahun: string;
+  bulan: string;
   search: string;
   status: string;
   pic: string;
@@ -11,7 +14,10 @@ export interface FilterState {
 
 interface FiltersBarProps {
   filters: FilterState;
+  defaultYear: string;
   options: {
+    tahun: string[];
+    bulan: string[];
     status: string[];
     pic: string[];
     witel: string[];
@@ -22,8 +28,10 @@ interface FiltersBarProps {
   onReset: () => void;
 }
 
-export function FiltersBar({ filters, options, onChange, onReset }: FiltersBarProps) {
+export function FiltersBar({ filters, defaultYear, options, onChange, onReset }: FiltersBarProps) {
   const hasFilter =
+    filters.tahun !== defaultYear ||
+    Boolean(filters.bulan) ||
     Boolean(filters.search) ||
     Boolean(filters.status) ||
     Boolean(filters.pic) ||
@@ -32,11 +40,53 @@ export function FiltersBar({ filters, options, onChange, onReset }: FiltersBarPr
     Boolean(filters.seleksi);
 
   const update = <K extends keyof FilterState>(key: K, value: FilterState[K]) => {
+    if (key === 'tahun') {
+      onChange({ ...filters, tahun: value, bulan: '' });
+      return;
+    }
     onChange({ ...filters, [key]: value });
   };
 
   return (
     <section className="card filters-bar" aria-label="Pencarian dan filter">
+      <div className="filter-item filter-compact">
+        <label className="filter-label" htmlFor="filter-tahun">
+          Tahun
+        </label>
+        <select
+          id="filter-tahun"
+          className="select"
+          value={filters.tahun}
+          onChange={(e) => update('tahun', e.target.value)}
+        >
+          <option value="all">Semua Tahun</option>
+          {options.tahun.map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="filter-item filter-compact">
+        <label className="filter-label" htmlFor="filter-bulan">
+          Bulan
+        </label>
+        <select
+          id="filter-bulan"
+          className="select"
+          value={filters.bulan}
+          onChange={(e) => update('bulan', e.target.value)}
+        >
+          <option value="">Semua Bulan</option>
+          {options.bulan.map((v) => (
+            <option key={v} value={v}>
+              {formatMonthLabel(v)}
+            </option>
+          ))}
+        </select>
+      </div>
+
       <div className="filter-search">
         <label className="filter-label" htmlFor="filter-search">
           Pencarian

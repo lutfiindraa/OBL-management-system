@@ -12,6 +12,7 @@ export interface AuthUser {
   updatedAt?: string;
   updatedBy?: string;
   lastLoginAt?: string;
+  gmailDelegationUrl?: string;
 }
 
 export interface UserAuditEntry {

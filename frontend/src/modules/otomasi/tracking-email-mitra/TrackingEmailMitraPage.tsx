@@ -13,13 +13,22 @@ import { api, ApiError } from '../../../api/client';
 import { AddRowModal } from './AddRowModal';
 import { ConfirmModal } from './ConfirmModal';
 import { DataTable, rowKey, SortKey } from './DataTable';
+import {
+  getCarryoverYear,
+  getEarliestSendInfo,
+  resolveGmailDraftTarget
+} from './dateUtils';
 import { EditRowModal } from './EditRowModal';
 import { FiltersBar, FilterState } from './FiltersBar';
 import { RowDetailDrawer } from './RowDetailDrawer';
 import { SummaryCards } from './SummaryCards';
-import { AuthUser, DraftInfo, EmailMitraRow, GmailLinkResult } from './types';
+import { AuthUser, EmailMitraRow } from './types';
+
+const CURRENT_YEAR = String(new Date().getFullYear());
 
 const INITIAL_FILTERS: FilterState = {
+  tahun: CURRENT_YEAR,
+  bulan: '',
   search: '',
   status: '',
   pic: '',
@@ -33,9 +42,8 @@ const AUTO_REFRESH_SECONDS = 60;
 interface LastDraftBanner {
   idKirim: string;
   mitra: string;
+  customer: string;
   tahap: 'P3' | 'P7';
-  gmailLink: GmailLinkResult;
-  draftInfo?: DraftInfo;
 }
 
 interface Notice {
@@ -53,16 +61,18 @@ function parseNumericNo(no: string): number {
 export function TrackingEmailMitraPage({
   user,
   onSessionExpired,
-  onAccountBlocked
+  onAccountBlocked,
+  onOpenProfile
 }: {
   user: AuthUser;
   onSessionExpired: (msg?: string) => void;
   onAccountBlocked?: () => Promise<void>;
+  onOpenProfile: () => void;
 }) {
   const isViewer = user.role === 'viewer';
   const defaultPicForAdd = user.role === 'drafter' ? user.picName : '';
+  const gmailTarget = resolveGmailDraftTarget(user);
   const [rows, setRows] = useState<EmailMitraRow[]>([]);
-  const [summary, setSummary] = useState<Record<string, number>>({});
   const [options, setOptions] = useState({
     status: ['Belum Ada Draft', 'Draft Siap', 'Menunggu Balasan', 'Dibalas Tanpa Lampiran', 'Diterima'],
     pic: [] as string[],
@@ -87,10 +97,24 @@ export function TrackingEmailMitraPage({
   const [cancelTarget, setCancelTarget] = useState<EmailMitraRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EmailMitraRow | null>(null);
   const [countdown, setCountdown] = useState(AUTO_REFRESH_SECONDS);
+  const [isTabHidden, setIsTabHidden] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.hidden : false
+  );
 
   const isBusy = busyGlobal || busyRowKey !== null;
   const pausedForModal =
-    addOpen || editTarget !== null || cancelTarget !== null || deleteTarget !== null || isBusy;
+    addOpen ||
+    editTarget !== null ||
+    cancelTarget !== null ||
+    deleteTarget !== null ||
+    isBusy ||
+    isTabHidden;
+
+  useEffect(() => {
+    const handleVisibility = () => setIsTabHidden(document.hidden);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, []);
 
   const isMountedRef = useRef(true);
   useEffect(() => {
@@ -109,7 +133,6 @@ export function TrackingEmailMitraPage({
       updatedAt: string;
     }) => {
       setRows(res.rows || []);
-      setSummary(res.summary || {});
       if (res.options) setOptions(res.options);
       if (res.picList) setPicList(res.picList);
       setUpdatedAt(res.updatedAt || '');
@@ -175,13 +198,50 @@ export function TrackingEmailMitraPage({
     return () => window.clearInterval(timer);
   }, [pausedForModal, fetchRows]);
 
-  const filteredAndSortedRows = useMemo(() => {
-    const q = filters.search.trim().toLowerCase();
-    const filtered = rows.filter((r) => {
-      if (filters.status) {
-        const st = r.status || 'Belum Ada Draft';
-        if (st !== filters.status) return false;
+  // Pilihan Tahun dan Bulan mengikuti data (selalu sertakan tahun berjalan)
+  const periodOptions = useMemo(() => {
+    const yearSet = new Set<string>([CURRENT_YEAR]);
+    rows.forEach((r) => {
+      const earliest = getEarliestSendInfo(r);
+      if (earliest) yearSet.add(earliest.year);
+    });
+    const tahun = Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
+
+    const monthSet = new Set<string>();
+    rows.forEach((r) => {
+      const earliest = getEarliestSendInfo(r);
+      if (!earliest) return;
+      if (filters.tahun === 'all' || earliest.year === filters.tahun) {
+        monthSet.add(earliest.month);
       }
+    });
+    const bulan = Array.from(monthSet).sort((a, b) => Number(a) - Number(b));
+
+    return { tahun, bulan };
+  }, [rows, filters.tahun]);
+
+  // Filter dasar (Tahun, Bulan, Pencarian, PIC, Witel, Tahap, Seleksi) — dipakai untuk summary & tabel
+  const baseFilteredRows = useMemo(() => {
+    const q = filters.search.trim().toLowerCase();
+    return rows.filter((r) => {
+      const earliest = getEarliestSendInfo(r);
+
+      if (filters.tahun !== 'all') {
+        const isCurrentYear = filters.tahun === CURRENT_YEAR;
+        if (!earliest) {
+          // Baris belum terkirim tetap tampil pada tahun berjalan (saat bulan = Semua)
+          if (!isCurrentYear || filters.bulan) return false;
+        } else if (earliest.year === filters.tahun) {
+          if (filters.bulan && earliest.month !== filters.bulan) return false;
+        } else {
+          // Baris belum selesai dari tahun sebelumnya tetap tampil di tahun berjalan (saat bulan = Semua)
+          const carryover = isCurrentYear ? getCarryoverYear(r, CURRENT_YEAR) : null;
+          if (!carryover || filters.bulan) return false;
+        }
+      } else if (filters.bulan) {
+        if (!earliest || earliest.month !== filters.bulan) return false;
+      }
+
       if (filters.pic && r.pic !== filters.pic) return false;
       if (filters.witel && r.witel !== filters.witel) return false;
       if (filters.tahap && r.tahap !== filters.tahap) return false;
@@ -206,6 +266,33 @@ export function TrackingEmailMitraPage({
       }
       return true;
     });
+  }, [rows, filters.tahun, filters.bulan, filters.search, filters.pic, filters.witel, filters.tahap, filters.seleksi]);
+
+  // Kartu ringkasan mengikuti filter Tahun, Bulan, pencarian, dan filter non-status lainnya
+  const filteredSummary = useMemo(() => {
+    const counts: Record<string, number> = {
+      total: baseFilteredRows.length,
+      'Belum Ada Draft': 0,
+      'Draft Siap': 0,
+      'Menunggu Balasan': 0,
+      'Dibalas Tanpa Lampiran': 0,
+      Diterima: 0
+    };
+    baseFilteredRows.forEach((r) => {
+      const st = r.status || 'Belum Ada Draft';
+      counts[st] = (counts[st] ?? 0) + 1;
+    });
+    return counts;
+  }, [baseFilteredRows]);
+
+  const filteredAndSortedRows = useMemo(() => {
+    const filtered = baseFilteredRows.filter((r) => {
+      if (filters.status) {
+        const st = r.status || 'Belum Ada Draft';
+        if (st !== filters.status) return false;
+      }
+      return true;
+    });
 
     const sorted = [...filtered];
     sorted.sort((a, b) => {
@@ -224,12 +311,11 @@ export function TrackingEmailMitraPage({
       if (na !== nb) {
         return sort === 'no_asc' ? na - nb : nb - na;
       }
-      // Jika No. sama (beberapa mitra di 1 proyek), urutkan baris terbaru di atas
       return b.row - a.row;
     });
 
     return sorted;
-  }, [rows, filters, sort]);
+  }, [baseFilteredRows, filters.status, sort]);
 
   const handleRefreshAll = async () => {
     setNotice(null);
@@ -268,19 +354,18 @@ export function TrackingEmailMitraPage({
         tahap
       });
 
-      if (res.gmailLink && res.row) {
+      if (res.row) {
         setLastDraft({
           idKirim: res.row.idKirim,
           mitra: res.row.mitra,
-          tahap,
-          gmailLink: res.gmailLink,
-          draftInfo: res.draftInfo
+          customer: res.row.customer,
+          tahap
         });
       }
 
       setNotice({
         type: 'success',
-        message: `Draft ${tahap} untuk ${row.mitra} berhasil dibuat. Klik tombol "Buka Draft di Gmail" di bawah untuk melampirkan dokumen lalu mengirim.`
+        message: `Draft ${tahap} untuk ${row.mitra} berhasil dibuat.`
       });
 
       await fetchRows(true);
@@ -422,10 +507,11 @@ export function TrackingEmailMitraPage({
         </div>
 
         <div className="topbar-right">
-          <div className="refresh-meta" title="Data dimuat ulang otomatis tiap 60 detik">
+          <div className="refresh-meta" title="Data dimuat ulang otomatis tiap 60 detik saat tab aktif">
             <Clock size={13} />
             <span>
-              {updatedAt ? `Update: ${updatedAt.slice(11, 19)}` : 'Memuat...'} · auto {countdown}d
+              {updatedAt ? `Update: ${updatedAt.slice(11, 19)}` : 'Memuat...'} ·{' '}
+              {isTabHidden ? 'Dijeda (tab tidak aktif)' : `Muat ulang dalam ${countdown} dtk`}
             </span>
           </div>
 
@@ -483,28 +569,29 @@ export function TrackingEmailMitraPage({
               <div className="draft-banner-title">
                 <CheckCircle2 size={18} color="#16a34a" />
                 <span>
-                  Draft {lastDraft.tahap} siap: <b>{lastDraft.mitra}</b> ({lastDraft.idKirim})
+                  Draft {lastDraft.tahap} siap: <b>{lastDraft.mitra || '-'}</b> —{' '}
+                  {lastDraft.customer || '-'}
                 </span>
               </div>
 
               <div className="draft-banner-actions">
-                <a
-                  href={lastDraft.gmailLink.draftUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn btn-primary btn-sm"
-                >
-                  <ExternalLink size={14} />
-                  Buka Draft di Gmail
-                </a>
-                {lastDraft.gmailLink.draftUrl !== lastDraft.gmailLink.fallbackDraftUrl && (
+                {gmailTarget.needsSetup ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={onOpenProfile}
+                  >
+                    Isi Link Gmail Delegasi
+                  </button>
+                ) : (
                   <a
-                    href={lastDraft.gmailLink.fallbackDraftUrl}
+                    href={gmailTarget.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="btn btn-secondary btn-sm"
+                    className="btn btn-primary btn-sm"
                   >
-                    Folder Draft
+                    <ExternalLink size={14} />
+                    Buka Draft di Gmail
                   </a>
                 )}
                 <button
@@ -512,56 +599,35 @@ export function TrackingEmailMitraPage({
                   className="btn btn-ghost btn-sm"
                   onClick={() => setLastDraft(null)}
                   title="Tutup banner"
+                  aria-label="Tutup banner"
                 >
                   <X size={15} />
                 </button>
               </div>
             </div>
-
-            {lastDraft.draftInfo?.draftUrlCandidates &&
-              lastDraft.draftInfo.draftUrlCandidates.length > 0 && (
-                <div className="draft-tester">
-                  <div className="draft-tester-label">
-                    Uji link langsung (sementara — akun utama /u/0/): jika link gagal, gunakan
-                    tombol Folder Draft.
-                  </div>
-                  <div className="draft-tester-links">
-                    {lastDraft.draftInfo.draftUrlCandidates.map((cand) => (
-                      <a
-                        key={cand.label}
-                        href={cand.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="btn btn-secondary btn-sm"
-                      >
-                        <ExternalLink size={12} />
-                        {cand.label}
-                      </a>
-                    ))}
-                    <a
-                      href={lastDraft.gmailLink.fallbackDraftUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn btn-secondary btn-sm"
-                    >
-                      <ExternalLink size={12} />
-                      Cadangan Folder Draft
-                    </a>
-                  </div>
-                </div>
-              )}
+            {gmailTarget.needsSetup && (
+              <div className="draft-banner-hint">
+                Link Gmail Delegasi Anda belum diisi. Klik <b>Isi Link Gmail Delegasi</b> (atau
+                menu Profil di kiri bawah) agar tombol langsung membuka folder Draft delegasi.
+              </div>
+            )}
           </div>
         )}
 
         <SummaryCards
-          summary={summary}
+          summary={filteredSummary}
           selectedStatus={filters.status}
           onSelectStatus={(status) => setFilters((prev) => ({ ...prev, status }))}
         />
 
         <FiltersBar
           filters={filters}
-          options={options}
+          defaultYear={CURRENT_YEAR}
+          options={{
+            ...options,
+            tahun: periodOptions.tahun,
+            bulan: periodOptions.bulan
+          }}
           onChange={setFilters}
           onReset={() => setFilters(INITIAL_FILTERS)}
         />
@@ -569,6 +635,8 @@ export function TrackingEmailMitraPage({
         <DataTable
           rows={filteredAndSortedRows}
           totalRows={rows.length}
+          currentYear={CURRENT_YEAR}
+          activeYearFilter={filters.tahun}
           loading={loading}
           busyGlobal={busyGlobal}
           busyRowKey={busyRowKey}
@@ -672,7 +740,12 @@ export function TrackingEmailMitraPage({
         )}
       </ConfirmModal>
 
-      <RowDetailDrawer row={detailRow} onClose={() => setDetailRow(null)} />
+      <RowDetailDrawer
+        row={detailRow}
+        user={user}
+        onOpenProfile={onOpenProfile}
+        onClose={() => setDetailRow(null)}
+      />
     </>
   );
 }

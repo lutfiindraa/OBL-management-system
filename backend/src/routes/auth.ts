@@ -5,6 +5,7 @@ import {
   AuthenticatedRequest,
   clearSessionCookies,
   ensureCsrfCookie,
+  requireFreshRoles,
   requireSessionOnly,
   setSessionCookies
 } from '../middleware/auth';
@@ -108,5 +109,68 @@ router.get('/me', requireSessionOnly, (req: AuthenticatedRequest, res: Response)
   const csrfToken = ensureCsrfCookie(req, res);
   res.json({ ok: true, user: req.authUser, csrfToken });
 });
+
+function normalizeGmailDelegationUrl(raw: unknown): { ok: true; value: string } | { ok: false; error: string } {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) {
+    return { ok: true, value: '' };
+  }
+  const withoutHash = trimmed.split('#')[0].trim();
+  const match = withoutHash.match(/^https:\/\/mail\.google\.com\/mail\/u\/(\d+)\/d\/([A-Za-z0-9._=-]+)\/?$/);
+  if (!match) {
+    return {
+      ok: false,
+      error: 'Format Link Gmail Delegasi tidak valid. Gunakan format: https://mail.google.com/mail/u/<angka>/d/<kode>/'
+    };
+  }
+  return {
+    ok: true,
+    value: `https://mail.google.com/mail/u/${match[1]}/d/${match[2]}/`
+  };
+}
+
+/**
+ * Update profil milik sendiri saja (Link Gmail Delegasi).
+ * Selalu cek akun live tanpa cache dan hanya mengubah akun dari sesi login aktif.
+ */
+router.patch(
+  '/profile',
+  requireFreshRoles(['viewer', 'drafter', 'admin', 'owner']),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const normalized = normalizeGmailDelegationUrl(req.body?.gmailDelegationUrl);
+    if (!normalized.ok) {
+      res.status(400).json({ ok: false, error: normalized.error });
+      return;
+    }
+
+    try {
+      const myEmail = req.authUser!.email;
+      const result = await callAppsScript(
+        'updateOwnGmailLink',
+        myEmail,
+        {
+          actorEmail: myEmail,
+          gmailDelegationUrl: normalized.value
+        },
+        req.authUser!.role
+      );
+
+      if (!result.ok || !result.user) {
+        res.status(result.code === 'FORBIDDEN' ? 403 : 400).json(result);
+        return;
+      }
+
+      const updatedUser = result.user as AuthUser;
+      invalidateUserCache(myEmail);
+      setUserCache(updatedUser);
+      res.json({ ok: true, user: updatedUser });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal menyimpan Link Gmail Delegasi.'
+      });
+    }
+  }
+);
 
 export default router;

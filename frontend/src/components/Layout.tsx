@@ -32,6 +32,7 @@ interface LayoutProps {
   activeRoute: RouteKey;
   pendingCount?: number;
   onNavigate: (route: RouteKey) => void;
+  onOpenProfile: () => void;
   onLogout: () => void;
   children: ReactNode;
 }
@@ -52,6 +53,7 @@ export function Layout({
   activeRoute,
   pendingCount = 0,
   onNavigate,
+  onOpenProfile,
   onLogout,
   children
 }: LayoutProps) {
@@ -215,15 +217,20 @@ export function Layout({
 
           <div className="sidebar-footer">
             <div className="user-box">
-              <div className="user-info" title={`${displayName} (${user.email} · ${user.role})`}>
+              <button
+                type="button"
+                className="user-info user-profile-btn"
+                onClick={onOpenProfile}
+                title={`${displayName} (${user.email} · ${user.role}) — Klik untuk atur profil & Link Gmail Delegasi`}
+              >
                 <div className="user-avatar">{initials}</div>
                 {!collapsed && (
                   <div className="user-meta">
                     <strong>{displayName}</strong>
-                    <span>{user.role}</span>
+                    <span>{user.role} · Profil</span>
                   </div>
                 )}
-              </div>
+              </button>
               <button
                 type="button"
                 className="btn-logout"

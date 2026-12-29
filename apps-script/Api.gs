@@ -16,7 +16,7 @@ const SHEET_ARSIP = 'Arsip_Tracking';
 const SHEET_USERS = 'Users';
 const SHEET_USER_AUDIT = 'Audit_Log_User';
 const AUDIT_HEADER = ['Waktu', 'User', 'Aksi', 'ID_Kirim / Baris', 'Hasil'];
-const USER_HEADER = ['Email', 'Nama', 'Role', 'Status', 'PIC_Drafter', 'Dibuat', 'Diperbarui', 'Diperbarui_Oleh', 'Login_Terakhir'];
+const USER_HEADER = ['Email', 'Nama', 'Role', 'Status', 'PIC_Drafter', 'Dibuat', 'Diperbarui', 'Diperbarui_Oleh', 'Login_Terakhir', 'Link_Gmail_Delegasi'];
 const USER_AUDIT_HEADER = ['Waktu', 'Aktor', 'Aksi', 'Target_Email', 'Detail'];
 const VALID_ROLES = ['owner', 'admin', 'drafter', 'viewer'];
 const VALID_STATUSES = ['pending', 'active', 'disabled', 'rejected'];
@@ -129,7 +129,7 @@ function doPost(e) {
     }
 
     // 3. Aksi tulis pada Spreadsheet User terpisah (dilindungi ScriptLock)
-    const aksiUserTulis = ['authGoogleLogin', 'createUser', 'updateUser', 'transferOwnership'];
+    const aksiUserTulis = ['authGoogleLogin', 'createUser', 'updateUser', 'transferOwnership', 'updateOwnGmailLink'];
     if (aksiUserTulis.indexOf(action) !== -1) {
       const lock = LockService.getScriptLock();
       if (!lock.tryLock(30000)) {
@@ -148,6 +148,9 @@ function doPost(e) {
         }
         if (action === 'transferOwnership') {
           return jsonOut_(apiTransferOwnership_(uss, payload, role, user));
+        }
+        if (action === 'updateOwnGmailLink') {
+          return jsonOut_(apiUpdateOwnGmailLink_(uss, payload, user));
         }
       } catch (err) {
         const out = { ok: false, error: err.message || String(err) };
@@ -874,6 +877,14 @@ function pastikanSheetUsers_(uss) {
     sh.setColumnWidth(7, 160);
     sh.setColumnWidth(8, 200);
     sh.setColumnWidth(9, 160);
+    sh.setColumnWidth(10, 320);
+  } else if (sh.getLastColumn() < USER_HEADER.length) {
+    // Tambah kolom baru (Link_Gmail_Delegasi) pada sheet Users lama tanpa menghapus data
+    sh.getRange(1, 10).setValue(USER_HEADER[9])
+      .setFontWeight('bold')
+      .setBackground('#0f172a')
+      .setFontColor('#ffffff');
+    sh.setColumnWidth(10, 320);
   }
   return sh;
 }
@@ -939,8 +950,20 @@ function rowToUserObj_(rowValues, rowNum) {
     createdAt: rowValues[5] instanceof Date ? formatTanggal_(rowValues[5]) : String(rowValues[5] || ''),
     updatedAt: rowValues[6] instanceof Date ? formatTanggal_(rowValues[6]) : String(rowValues[6] || ''),
     updatedBy: String(rowValues[7] || '').trim(),
-    lastLoginAt: rowValues[8] instanceof Date ? formatTanggal_(rowValues[8]) : String(rowValues[8] || '')
+    lastLoginAt: rowValues[8] instanceof Date ? formatTanggal_(rowValues[8]) : String(rowValues[8] || ''),
+    gmailDelegationUrl: String(rowValues[9] || '').trim()
   };
+}
+
+function normalisasiLinkGmailDelegasi_(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  const withoutHash = value.split('#')[0].trim();
+  const match = withoutHash.match(/^https:\/\/mail\.google\.com\/mail\/u\/(\d+)\/d\/([A-Za-z0-9._=-]+)\/?$/);
+  if (!match) {
+    throw new Error('Format Link Gmail Delegasi tidak valid. Gunakan format: https://mail.google.com/mail/u/<angka>/d/<kode>/');
+  }
+  return 'https://mail.google.com/mail/u/' + match[1] + '/d/' + match[2] + '/';
 }
 
 function readAllUsers_(uss) {
@@ -1004,7 +1027,7 @@ function apiAuthGoogleLogin_(uss, payload) {
     const isBootstrapOwner = !hasOwner && ownerEmail && email === ownerEmail;
     const role = isBootstrapOwner ? 'owner' : 'viewer';
     const status = isBootstrapOwner ? 'active' : 'pending';
-    const values = [[email, name, role, status, '', now, now, isBootstrapOwner ? 'system:bootstrap' : 'system:google-login', now]];
+    const values = [[email, name, role, status, '', now, now, isBootstrapOwner ? 'system:bootstrap' : 'system:google-login', now, '']];
     sh.getRange(sh.getLastRow() + 1, 1, 1, USER_HEADER.length).setValues(values);
     catatUserAudit_(
       uss,
@@ -1101,6 +1124,7 @@ function apiCreateUser_(uss, payload, reqRole, reqActor) {
     now,
     now,
     actor.email,
+    '',
     ''
   ]]);
 
@@ -1246,6 +1270,35 @@ function apiTransferOwnership_(uss, payload, reqRole, reqActor) {
     ok: true,
     oldOwner: findUserInSheet_(uss, actor.email),
     newOwner: findUserInSheet_(uss, target.email)
+  };
+}
+
+function apiUpdateOwnGmailLink_(uss, payload, reqActor) {
+  const actorEmail = normalizeEmail_(payload.actorEmail || reqActor);
+  const actor = findUserInSheet_(uss, actorEmail);
+  if (!actor || actor.status !== 'active') {
+    throw makeForbiddenError_('Akses ditolak: akun Anda belum aktif.');
+  }
+
+  const normalizedUrl = normalisasiLinkGmailDelegasi_(payload.gmailDelegationUrl);
+  const sh = pastikanSheetUsers_(uss);
+  const now = formatTanggal_(new Date());
+
+  sh.getRange(actor.row, 10).setValue(normalizedUrl);
+  sh.getRange(actor.row, 7).setValue(now);
+  sh.getRange(actor.row, 8).setValue(actor.email);
+
+  catatUserAudit_(
+    uss,
+    actor.email,
+    'updateGmailLink',
+    actor.email,
+    normalizedUrl ? ('Diperbarui: ' + normalizedUrl) : 'Dikosongkan'
+  );
+
+  return {
+    ok: true,
+    user: findUserInSheet_(uss, actor.email)
   };
 }
 
