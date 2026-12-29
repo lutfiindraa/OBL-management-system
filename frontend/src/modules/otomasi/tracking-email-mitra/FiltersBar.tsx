@@ -1,5 +1,4 @@
 import { RotateCcw, Search } from 'lucide-react';
-import { formatMonthLabel } from './dateUtils';
 
 export interface FilterState {
   tahun: string;
@@ -16,8 +15,6 @@ interface FiltersBarProps {
   filters: FilterState;
   defaultYear: string;
   options: {
-    tahun: string[];
-    bulan: string[];
     status: string[];
     pic: string[];
     witel: string[];
@@ -40,71 +37,29 @@ export function FiltersBar({ filters, defaultYear, options, onChange, onReset }:
     Boolean(filters.seleksi);
 
   const update = <K extends keyof FilterState>(key: K, value: FilterState[K]) => {
-    if (key === 'tahun') {
-      onChange({ ...filters, tahun: value, bulan: '' });
-      return;
-    }
     onChange({ ...filters, [key]: value });
   };
 
   return (
     <section className="card filters-bar" aria-label="Pencarian dan filter">
-      <div className="filter-item filter-compact">
-        <label className="filter-label" htmlFor="filter-tahun">
-          Tahun
-        </label>
-        <select
-          id="filter-tahun"
-          className="select"
-          value={filters.tahun}
-          onChange={(e) => update('tahun', e.target.value)}
-        >
-          <option value="all">Semua Tahun</option>
-          {options.tahun.map((v) => (
-            <option key={v} value={v}>
-              {v}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="filter-item filter-compact">
-        <label className="filter-label" htmlFor="filter-bulan">
-          Bulan
-        </label>
-        <select
-          id="filter-bulan"
-          className="select"
-          value={filters.bulan}
-          onChange={(e) => update('bulan', e.target.value)}
-        >
-          <option value="">Semua Bulan</option>
-          {options.bulan.map((v) => (
-            <option key={v} value={v}>
-              {formatMonthLabel(v)}
-            </option>
-          ))}
-        </select>
-      </div>
-
       <div className="filter-search">
         <label className="filter-label" htmlFor="filter-search">
           Pencarian
         </label>
         <div className="search-wrap">
-          <Search size={15} />
+          <Search size={14} />
           <input
             id="filter-search"
             type="text"
             className="input"
-            placeholder="Cari ID_Kirim, No., customer, perihal, mitra, email..."
+            placeholder="Cari ID, No., customer, perihal, mitra..."
             value={filters.search}
             onChange={(e) => update('search', e.target.value)}
           />
         </div>
       </div>
 
-      <div className="filter-item">
+      <div className="filter-item filter-status">
         <label className="filter-label" htmlFor="filter-status">
           Status
         </label>
@@ -123,7 +78,7 @@ export function FiltersBar({ filters, defaultYear, options, onChange, onReset }:
         </select>
       </div>
 
-      <div className="filter-item">
+      <div className="filter-item filter-pic">
         <label className="filter-label" htmlFor="filter-pic">
           PIC Drafter
         </label>
@@ -142,7 +97,7 @@ export function FiltersBar({ filters, defaultYear, options, onChange, onReset }:
         </select>
       </div>
 
-      <div className="filter-item">
+      <div className="filter-item filter-witel">
         <label className="filter-label" htmlFor="filter-witel">
           Witel
         </label>
@@ -161,7 +116,7 @@ export function FiltersBar({ filters, defaultYear, options, onChange, onReset }:
         </select>
       </div>
 
-      <div className="filter-item">
+      <div className="filter-item filter-tahap">
         <label className="filter-label" htmlFor="filter-tahap">
           Tahap
         </label>
@@ -180,7 +135,7 @@ export function FiltersBar({ filters, defaultYear, options, onChange, onReset }:
         </select>
       </div>
 
-      <div className="filter-item">
+      <div className="filter-item filter-seleksi">
         <label className="filter-label" htmlFor="filter-seleksi">
           Hasil Seleksi
         </label>
@@ -200,8 +155,8 @@ export function FiltersBar({ filters, defaultYear, options, onChange, onReset }:
       </div>
 
       {hasFilter && (
-        <button type="button" className="btn btn-secondary" onClick={onReset}>
-          <RotateCcw size={14} />
+        <button type="button" className="btn btn-secondary filter-reset-btn" onClick={onReset}>
+          <RotateCcw size={13} />
           Reset
         </button>
       )}

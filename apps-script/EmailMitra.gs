@@ -336,15 +336,54 @@ function buatDraft_(sh, row, tahap) {
   set_(sh, row, C.CATATAN, 'Lampirkan ' + dokumen_(r).join(' dan ') + ', lalu Send.');
 }
 
-/** Subjek memuat perihal utuh; baru dipotong (di batas kata) jika lebih dari 250 karakter. Kode referensi selalu di akhir. */
+/**
+ * Subjek total maksimal 240 karakter.
+ * Dipotong di batas kata dengan "..." dan kode [ID_Kirim] selalu utuh di akhir.
+ * Perihal lengkap tetap tampil utuh di isi email.
+ */
 function subjek_(r, ref) {
-  let p = String(r[C.PERIHAL]).trim();
-  if (p.length > 250) {
-    p = p.slice(0, 250);
-    const spasi = p.lastIndexOf(' ');
-    p = (spasi > 150 ? p.slice(0, spasi) : p) + '...';
+  const MAX = 240;
+  const prefix = 'Permintaan Dokumen Mitra - ';
+  const suffix = ' [' + String(ref || '').trim() + ']';
+  const customer = String(r[C.CUSTOMER] || '').replace(/\s+/g, ' ').trim();
+  const perihal = String(r[C.PERIHAL] || '').replace(/\s+/g, ' ').trim();
+
+  const potongKata = (teks, batas) => {
+    const bersih = String(teks || '').trim();
+    if (batas <= 0) return '';
+    if (bersih.length <= batas) return bersih;
+    if (batas <= 3) return '...'.slice(0, batas);
+    const maxIsi = batas - 3;
+    const potong = bersih.slice(0, maxIsi);
+    if (bersih.charAt(maxIsi) === ' ') return potong.trimEnd() + '...';
+    const spasi = potong.lastIndexOf(' ');
+    const hasil = spasi > 0 ? potong.slice(0, spasi) : potong;
+    return hasil.trimEnd() + '...';
+  };
+
+  const full = prefix + customer + ' - ' + perihal + suffix;
+  if (full.length <= MAX) return full;
+
+  const sisaTotal = MAX - prefix.length - suffix.length - 3; // 3 untuk ' - '
+  if (sisaTotal <= 0) {
+    return potongKata(prefix.trim(), Math.max(0, MAX - suffix.length)) + suffix;
   }
-  return 'Permintaan Dokumen Mitra - ' + r[C.CUSTOMER] + ' - ' + p + ' [' + ref + ']';
+
+  // Prioritaskan customer utuh jika sisa ruang untuk perihal masih memadai
+  const batasPerihal = sisaTotal - customer.length;
+  if (batasPerihal >= 20) {
+    return prefix + customer + ' - ' + potongKata(perihal, batasPerihal) + suffix;
+  }
+
+  // Jika customer juga sangat panjang, potong keduanya di batas kata
+  const targetCustomer = Math.max(12, Math.min(customer.length, Math.floor(sisaTotal * 0.45)));
+  const finalCustomer = potongKata(customer, targetCustomer);
+  const finalPerihal = potongKata(perihal, sisaTotal - finalCustomer.length);
+
+  if (!finalPerihal) {
+    return prefix + potongKata(customer, Math.max(0, MAX - prefix.length - suffix.length)) + suffix;
+  }
+  return prefix + finalCustomer + ' - ' + finalPerihal + suffix;
 }
 
 function batalkan_(sh, row) {

@@ -461,46 +461,114 @@ a:hover {
 .topbar {
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border);
-  padding: 13px 20px;
+  padding: 12px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
   position: sticky;
   top: 0;
   z-index: 20;
 }
 
+.topbar-title {
+  min-width: 0;
+}
+
 .topbar-title h1 {
   margin: 0;
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 700;
   color: var(--text-main);
+  white-space: nowrap;
 }
 
 .topbar-title p {
   margin: 2px 0 0;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.period-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px 0 11px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.08);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.period-pill:hover {
+  border-color: #93c5fd;
+  box-shadow: 0 1px 4px rgba(37, 99, 235, 0.12);
+}
+
+.period-pill:focus-within {
+  border-color: var(--telkom-red);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.period-pill-icon {
+  color: #1d4ed8;
+  flex-shrink: 0;
+}
+
+.period-pill-select {
+  border: none;
+  background: transparent;
+  color: #1e3a8a;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 2px;
+  outline: none;
+}
+
+.period-pill-select option {
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 500;
+}
+
+.period-pill-divider {
+  width: 1px;
+  height: 16px;
+  background: #bfdbfe;
+  flex-shrink: 0;
 }
 
 .refresh-meta {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  height: 34px;
+  font-size: 11.5px;
   color: var(--text-muted);
   background: var(--bg-subtle);
   border: 1px solid var(--border);
-  padding: 6px 10px;
+  padding: 0 10px;
   border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
+.topbar-btn {
+  height: 34px;
+  padding: 0 11px;
+  font-size: 12.5px;
 }
 
 .page-body {
@@ -870,26 +938,77 @@ a:hover {
 }
 
 .filters-bar {
-  padding: 14px 16px;
+  padding: 12px 14px;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: flex-end;
-  gap: 10px;
+  gap: 8px;
+}
+
+.filters-bar .input,
+.filters-bar .select {
+  padding: 7px 9px;
+  font-size: 12.5px;
+  height: 34px;
 }
 
 .filter-search {
-  flex: 1 1 240px;
-  min-width: 200px;
+  flex: 1 1 200px;
+  min-width: 140px;
 }
 
 .filter-item {
-  flex: 0 1 148px;
-  min-width: 132px;
+  flex: 0 1 132px;
+  min-width: 96px;
+}
+
+.filter-status {
+  flex: 0 1 142px;
+  min-width: 108px;
+}
+
+.filter-pic {
+  flex: 0 1 120px;
+  min-width: 92px;
+}
+
+.filter-witel {
+  flex: 0 1 120px;
+  min-width: 92px;
+}
+
+.filter-tahap {
+  flex: 0 1 118px;
+  min-width: 90px;
+}
+
+.filter-seleksi {
+  flex: 0 1 134px;
+  min-width: 104px;
+}
+
+.filter-reset-btn {
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 12.5px;
 }
 
 .filter-sort {
   flex: 0 1 255px;
   min-width: 220px;
+}
+
+@media (max-width: 1024px) {
+  .topbar {
+    flex-wrap: wrap;
+  }
+  .topbar-right {
+    flex-wrap: wrap;
+  }
+  .filters-bar {
+    flex-wrap: wrap;
+  }
 }
 
 .filter-label {

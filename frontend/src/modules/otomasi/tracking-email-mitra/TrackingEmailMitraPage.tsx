@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Calendar,
   CheckCircle2,
   Clock,
   ExternalLink,
@@ -14,6 +15,7 @@ import { AddRowModal } from './AddRowModal';
 import { ConfirmModal } from './ConfirmModal';
 import { DataTable, rowKey, SortKey } from './DataTable';
 import {
+  formatMonthLabel,
   getCarryoverYear,
   getEarliestSendInfo,
   resolveGmailDraftTarget
@@ -507,6 +509,41 @@ export function TrackingEmailMitraPage({
         </div>
 
         <div className="topbar-right">
+          <div className="period-pill" role="group" aria-label="Filter periode utama">
+            <Calendar size={14} className="period-pill-icon" aria-hidden="true" />
+            <select
+              id="filter-tahun"
+              className="period-pill-select"
+              aria-label="Filter Tahun"
+              value={filters.tahun}
+              onChange={(e) =>
+                setFilters((prev) => ({ ...prev, tahun: e.target.value, bulan: '' }))
+              }
+            >
+              <option value="all">Semua Tahun</option>
+              {periodOptions.tahun.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+            <span className="period-pill-divider" aria-hidden="true" />
+            <select
+              id="filter-bulan"
+              className="period-pill-select"
+              aria-label="Filter Bulan"
+              value={filters.bulan}
+              onChange={(e) => setFilters((prev) => ({ ...prev, bulan: e.target.value }))}
+            >
+              <option value="">Semua Bulan</option>
+              {periodOptions.bulan.map((v) => (
+                <option key={v} value={v}>
+                  {formatMonthLabel(v)}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="refresh-meta" title="Data dimuat ulang otomatis tiap 60 detik saat tab aktif">
             <Clock size={13} />
             <span>
@@ -519,7 +556,7 @@ export function TrackingEmailMitraPage({
             <>
               <button
                 type="button"
-                className="btn btn-secondary"
+                className="btn btn-secondary topbar-btn"
                 disabled={isBusy}
                 onClick={handleRefreshAll}
               >
@@ -529,7 +566,7 @@ export function TrackingEmailMitraPage({
 
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-primary topbar-btn"
                 disabled={isBusy}
                 onClick={() => setAddOpen(true)}
               >
@@ -623,11 +660,7 @@ export function TrackingEmailMitraPage({
         <FiltersBar
           filters={filters}
           defaultYear={CURRENT_YEAR}
-          options={{
-            ...options,
-            tahun: periodOptions.tahun,
-            bulan: periodOptions.bulan
-          }}
+          options={options}
           onChange={setFilters}
           onReset={() => setFilters(INITIAL_FILTERS)}
         />
