@@ -2,8 +2,9 @@
  * API WEB APP — TRACKING EMAIL MITRA (Api.gs)
  *
  * Script Properties wajib diisi sebelum digunakan:
- * - SPREADSHEET_ID : ...........
- * - API_TOKEN      : ..........
+ * - SPREADSHEET_ID       : ID spreadsheet salinan/produksi utama (data Tracking Email Mitra)
+ * - USERS_SPREADSHEET_ID : ID spreadsheet TERPISAH khusus data user (hanya akun utama)
+ * - API_TOKEN            : token rahasia acak (harus sama dengan GAS_API_TOKEN di backend/.env)
  *
  * Deploy sebagai Web App:
  * - Execute as: Me (akun utama)
@@ -12,7 +13,13 @@
 
 const SHEET_AUDIT = 'Audit_Log';
 const SHEET_ARSIP = 'Arsip_Tracking';
+const SHEET_USERS = 'Users';
+const SHEET_USER_AUDIT = 'Audit_Log_User';
 const AUDIT_HEADER = ['Waktu', 'User', 'Aksi', 'ID_Kirim / Baris', 'Hasil'];
+const USER_HEADER = ['Email', 'Nama', 'Role', 'Status', 'PIC_Drafter', 'Dibuat', 'Diperbarui', 'Diperbarui_Oleh', 'Login_Terakhir'];
+const USER_AUDIT_HEADER = ['Waktu', 'Aktor', 'Aksi', 'Target_Email', 'Detail'];
+const VALID_ROLES = ['owner', 'admin', 'drafter', 'viewer'];
+const VALID_STATUSES = ['pending', 'active', 'disabled', 'rejected'];
 const ARSIP_PREFIX_HEADER = ['Waktu Arsip', 'Dihapus Oleh', 'Status Terakhir'];
 const GMAIL_DRAFTS_FALLBACK = 'https://mail.google.com/mail/u/0/#drafts';
 
@@ -42,22 +49,34 @@ function doPost(e) {
 
     const action = String(body.action || '').trim();
     const user = String(body.user || 'unknown').trim();
-    const role = String(body.role || 'drafter').trim().toLowerCase();
+    const role = String(body.role || 'viewer').trim().toLowerCase();
     const payload = body.payload || {};
 
     // 2. Aksi baca saja (tidak mengubah sheet)
     if (action === 'ping') {
       const ss = getSpreadsheet_();
+      const hasUsersProp = Boolean(PropertiesService.getScriptProperties().getProperty('USERS_SPREADSHEET_ID'));
       return jsonOut_({
         ok: true,
         message: 'Koneksi Apps Script berhasil.',
         spreadsheetName: ss.getName(),
+        usersSpreadsheetConfigured: hasUsersProp,
         picList: CFG.PIC_DRAFTER,
         sheets: ss.getSheets().map(s => s.getName())
       });
     }
 
+    if (action === 'getUserByEmail') {
+      const email = normalizeEmail_(payload.email);
+      if (!email) return jsonOut_({ ok: false, error: 'Email wajib diisi.' });
+      const userObj = findUserInSheet_(getUsersSpreadsheet_(), email);
+      return jsonOut_({ ok: true, user: userObj || null, picList: CFG.PIC_DRAFTER });
+    }
+
     if (action === 'listRows') {
+      if (['viewer', 'drafter', 'admin', 'owner'].indexOf(role) === -1) {
+        return jsonOut_({ ok: false, code: 'FORBIDDEN', error: 'Akses ditolak.' });
+      }
       const ss = getSpreadsheet_();
       const sh = ss.getSheetByName(CFG.SHEET);
       if (!sh) throw new Error('Sheet "' + CFG.SHEET + '" tidak ditemukan.');
@@ -65,6 +84,9 @@ function doPost(e) {
     }
 
     if (action === 'lookupProject') {
+      if (['drafter', 'admin', 'owner'].indexOf(role) === -1) {
+        return jsonOut_({ ok: false, code: 'FORBIDDEN', error: 'Akses ditolak: hanya Drafter, Admin, atau Owner.' });
+      }
       const no = String(payload.no || '').trim();
       if (!no) throw new Error('Parameter "no" wajib diisi.');
       const p = cariProyek_(no);
@@ -82,14 +104,67 @@ function doPost(e) {
     }
 
     if (action === 'listAudit') {
+      if (role !== 'admin' && role !== 'owner') {
+        return jsonOut_({ ok: false, code: 'FORBIDDEN', error: 'Akses ditolak: hanya Admin atau Owner.' });
+      }
       const ss = getSpreadsheet_();
       return jsonOut_({ ok: true, logs: bacaAudit_(ss, Number(payload.limit) || 100) });
     }
 
-    // 3. Semua aksi yang menulis ke sheet wajib memakai ScriptLock
+    if (action === 'listUsers') {
+      if (role !== 'admin' && role !== 'owner') {
+        return jsonOut_({ ok: false, code: 'FORBIDDEN', error: 'Akses ditolak: hanya Admin atau Owner.' });
+      }
+      const uss = getUsersSpreadsheet_();
+      const users = readAllUsers_(uss);
+      return jsonOut_({ ok: true, users: users, picList: CFG.PIC_DRAFTER });
+    }
+
+    if (action === 'listUserAudit') {
+      if (role !== 'admin' && role !== 'owner') {
+        return jsonOut_({ ok: false, code: 'FORBIDDEN', error: 'Akses ditolak: hanya Admin atau Owner.' });
+      }
+      const uss = getUsersSpreadsheet_();
+      return jsonOut_({ ok: true, logs: bacaUserAudit_(uss, Number(payload.limit) || 150) });
+    }
+
+    // 3. Aksi tulis pada Spreadsheet User terpisah (dilindungi ScriptLock)
+    const aksiUserTulis = ['authGoogleLogin', 'createUser', 'updateUser', 'transferOwnership'];
+    if (aksiUserTulis.indexOf(action) !== -1) {
+      const lock = LockService.getScriptLock();
+      if (!lock.tryLock(30000)) {
+        return jsonOut_({ ok: false, error: 'Sistem sedang sibuk memproses permintaan lain. Silakan coba beberapa saat lagi.' });
+      }
+      try {
+        const uss = getUsersSpreadsheet_();
+        if (action === 'authGoogleLogin') {
+          return jsonOut_(apiAuthGoogleLogin_(uss, payload));
+        }
+        if (action === 'createUser') {
+          return jsonOut_(apiCreateUser_(uss, payload, role, user));
+        }
+        if (action === 'updateUser') {
+          return jsonOut_(apiUpdateUser_(uss, payload, role, user));
+        }
+        if (action === 'transferOwnership') {
+          return jsonOut_(apiTransferOwnership_(uss, payload, role, user));
+        }
+      } catch (err) {
+        const out = { ok: false, error: err.message || String(err) };
+        if (err.code) out.code = err.code;
+        return jsonOut_(out);
+      } finally {
+        lock.releaseLock();
+      }
+    }
+
+    // 4. Semua aksi yang menulis ke sheet utama wajib memakai ScriptLock & role minimal Drafter
     const aksiTulis = ['createRow', 'editRow', 'deleteRow', 'createDraft', 'refreshRow', 'refreshAll', 'cancelRow'];
     if (aksiTulis.indexOf(action) === -1) {
       return jsonOut_({ ok: false, error: 'Aksi tidak dikenal: ' + action });
+    }
+    if (['drafter', 'admin', 'owner'].indexOf(role) === -1) {
+      return jsonOut_({ ok: false, code: 'FORBIDDEN', error: 'Akses ditolak: Anda tidak memiliki izin untuk mengubah data.' });
     }
 
     const lock = LockService.getScriptLock();
@@ -401,8 +476,8 @@ function apiDeleteRow_(ss, sh, payload, user, role) {
   }
 
   const terkirim = pernahTerkirim_(r);
-  if (terkirim && role !== 'admin') {
-    const err = new Error('Baris ini sudah pernah terkirim. Hanya admin yang boleh menghapusnya.');
+  if (terkirim && role !== 'admin' && role !== 'owner') {
+    const err = new Error('Baris ini sudah pernah terkirim. Hanya Admin atau Owner yang boleh menghapusnya.');
     err.code = 'FORBIDDEN';
     throw err;
   }
@@ -764,6 +839,414 @@ function jsonOut_(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ---------- MANAJEMEN USER (SPREADSHEET TERPISAH) ---------- */
+
+function getUsersSpreadsheet_() {
+  const id = String(PropertiesService.getScriptProperties().getProperty('USERS_SPREADSHEET_ID') || '').trim();
+  if (!id) {
+    throw new Error('USERS_SPREADSHEET_ID belum diisi di Script Properties.');
+  }
+  const mainId = String(PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID') || '').trim();
+  if (mainId && id === mainId) {
+    throw new Error('USERS_SPREADSHEET_ID tidak boleh sama dengan SPREADSHEET_ID utama.');
+  }
+  return SpreadsheetApp.openById(id);
+}
+
+function pastikanSheetUsers_(uss) {
+  let sh = uss.getSheetByName(SHEET_USERS);
+  if (!sh) {
+    sh = uss.insertSheet(SHEET_USERS);
+    sh.getRange(1, 1, 1, USER_HEADER.length).setValues([USER_HEADER]);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, USER_HEADER.length)
+      .setFontWeight('bold')
+      .setBackground('#0f172a')
+      .setFontColor('#ffffff');
+    sh.setColumnWidth(1, 240);
+    sh.setColumnWidth(2, 180);
+    sh.setColumnWidth(3, 100);
+    sh.setColumnWidth(4, 110);
+    sh.setColumnWidth(5, 130);
+    sh.setColumnWidth(6, 160);
+    sh.setColumnWidth(7, 160);
+    sh.setColumnWidth(8, 200);
+    sh.setColumnWidth(9, 160);
+  }
+  return sh;
+}
+
+function pastikanSheetUserAudit_(uss) {
+  let sh = uss.getSheetByName(SHEET_USER_AUDIT);
+  if (!sh) {
+    sh = uss.insertSheet(SHEET_USER_AUDIT);
+    sh.getRange(1, 1, 1, USER_AUDIT_HEADER.length).setValues([USER_AUDIT_HEADER]);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, USER_AUDIT_HEADER.length)
+      .setFontWeight('bold')
+      .setBackground('#0f172a')
+      .setFontColor('#ffffff');
+    sh.setColumnWidth(1, 165);
+    sh.setColumnWidth(2, 220);
+    sh.setColumnWidth(3, 190);
+    sh.setColumnWidth(4, 240);
+    sh.setColumnWidth(5, 360);
+  }
+  return sh;
+}
+
+function catatUserAudit_(uss, aktor, aksi, targetEmail, detail) {
+  try {
+    const sh = pastikanSheetUserAudit_(uss);
+    sh.appendRow([formatTanggal_(new Date()), String(aktor || 'system'), String(aksi || ''), String(targetEmail || '-'), String(detail || '')]);
+  } catch (e) {
+    Logger.log('Gagal catat Audit_Log_User: ' + e.message);
+  }
+}
+
+function bacaUserAudit_(uss, limit) {
+  const sh = uss.getSheetByName(SHEET_USER_AUDIT);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const last = sh.getLastRow();
+  const count = Math.min(Math.max(limit || 150, 1), last - 1);
+  const start = last - count + 1;
+  const rows = sh.getRange(start, 1, count, USER_AUDIT_HEADER.length).getValues();
+  return rows.reverse().map(r => ({
+    waktu: r[0] instanceof Date ? formatTanggal_(r[0]) : String(r[0] || ''),
+    aktor: String(r[1] || ''),
+    aksi: String(r[2] || ''),
+    targetEmail: String(r[3] || ''),
+    detail: String(r[4] || '')
+  }));
+}
+
+function normalizeEmail_(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
+function rowToUserObj_(rowValues, rowNum) {
+  const rawRole = String(rowValues[2] || 'viewer').trim().toLowerCase();
+  const rawStatus = String(rowValues[3] || 'pending').trim().toLowerCase();
+  return {
+    row: rowNum,
+    email: normalizeEmail_(rowValues[0]),
+    name: String(rowValues[1] || '').trim(),
+    role: VALID_ROLES.indexOf(rawRole) !== -1 ? rawRole : 'viewer',
+    status: VALID_STATUSES.indexOf(rawStatus) !== -1 ? rawStatus : 'pending',
+    picName: String(rowValues[4] || '').trim(),
+    createdAt: rowValues[5] instanceof Date ? formatTanggal_(rowValues[5]) : String(rowValues[5] || ''),
+    updatedAt: rowValues[6] instanceof Date ? formatTanggal_(rowValues[6]) : String(rowValues[6] || ''),
+    updatedBy: String(rowValues[7] || '').trim(),
+    lastLoginAt: rowValues[8] instanceof Date ? formatTanggal_(rowValues[8]) : String(rowValues[8] || '')
+  };
+}
+
+function readAllUsers_(uss) {
+  const sh = pastikanSheetUsers_(uss);
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  const values = sh.getRange(2, 1, last - 1, USER_HEADER.length).getValues();
+  const out = [];
+  for (let i = 0; i < values.length; i++) {
+    const email = normalizeEmail_(values[i][0]);
+    if (!email) continue;
+    out.push(rowToUserObj_(values[i], i + 2));
+  }
+  const roleOrder = { owner: 0, admin: 1, drafter: 2, viewer: 3 };
+  const statusOrder = { pending: 0, active: 1, disabled: 2, rejected: 3 };
+  out.sort((a, b) => {
+    const sd = (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9);
+    if (sd !== 0) return sd;
+    const rd = (roleOrder[a.role] ?? 9) - (roleOrder[b.role] ?? 9);
+    if (rd !== 0) return rd;
+    return a.email.localeCompare(b.email);
+  });
+  return out;
+}
+
+function findUserInSheet_(uss, email) {
+  const target = normalizeEmail_(email);
+  if (!target) return null;
+  const users = readAllUsers_(uss);
+  for (let i = 0; i < users.length; i++) {
+    if (users[i].email === target) return users[i];
+  }
+  return null;
+}
+
+function makeForbiddenError_(msg) {
+  const err = new Error(msg);
+  err.code = 'FORBIDDEN';
+  return err;
+}
+
+function apiAuthGoogleLogin_(uss, payload) {
+  const email = normalizeEmail_(payload.email);
+  const name = String(payload.name || '').trim() || email.split('@')[0];
+  const ownerEmail = normalizeEmail_(payload.ownerEmail);
+  if (!email) throw new Error('Email dari token Google tidak valid.');
+
+  const sh = pastikanSheetUsers_(uss);
+  const now = formatTanggal_(new Date());
+  const users = readAllUsers_(uss);
+  const hasOwner = users.some(u => u.role === 'owner');
+  let existing = null;
+  for (let i = 0; i < users.length; i++) {
+    if (users[i].email === email) {
+      existing = users[i];
+      break;
+    }
+  }
+
+  if (!existing) {
+    const isBootstrapOwner = !hasOwner && ownerEmail && email === ownerEmail;
+    const role = isBootstrapOwner ? 'owner' : 'viewer';
+    const status = isBootstrapOwner ? 'active' : 'pending';
+    const values = [[email, name, role, status, '', now, now, isBootstrapOwner ? 'system:bootstrap' : 'system:google-login', now]];
+    sh.getRange(sh.getLastRow() + 1, 1, 1, USER_HEADER.length).setValues(values);
+    catatUserAudit_(
+      uss,
+      email,
+      isBootstrapOwner ? 'bootstrapOwner' : 'registerPending',
+      email,
+      isBootstrapOwner ? 'Akun Owner pertama dibuat otomatis dari OWNER_EMAIL' : 'Akun baru menunggu persetujuan admin'
+    );
+    return {
+      ok: true,
+      user: findUserInSheet_(uss, email),
+      isNew: true,
+      picList: CFG.PIC_DRAFTER
+    };
+  }
+
+  let newName = existing.name;
+  if (!newName || (name && name !== existing.name && existing.name === email.split('@')[0])) {
+    newName = name;
+  }
+  let newRole = existing.role;
+  let newStatus = existing.status;
+  let updatedBy = existing.updatedBy;
+  let promotedOwner = false;
+
+  if (!hasOwner && ownerEmail && email === ownerEmail) {
+    newRole = 'owner';
+    newStatus = 'active';
+    updatedBy = 'system:bootstrap';
+    promotedOwner = true;
+  }
+
+  const r = existing.row;
+  sh.getRange(r, 2).setValue(newName);
+  sh.getRange(r, 3).setValue(newRole);
+  sh.getRange(r, 4).setValue(newStatus);
+  sh.getRange(r, 7).setValue(promotedOwner ? now : (existing.updatedAt || now));
+  sh.getRange(r, 8).setValue(updatedBy);
+  sh.getRange(r, 9).setValue(now);
+
+  if (promotedOwner) {
+    catatUserAudit_(uss, email, 'bootstrapOwner', email, 'Dipromosikan menjadi Owner pertama dari OWNER_EMAIL');
+  }
+
+  return {
+    ok: true,
+    user: findUserInSheet_(uss, email),
+    isNew: false,
+    picList: CFG.PIC_DRAFTER
+  };
+}
+
+function apiCreateUser_(uss, payload, reqRole, reqActor) {
+  const actorEmail = normalizeEmail_(payload.actorEmail || reqActor);
+  const actor = findUserInSheet_(uss, actorEmail);
+  if (!actor || actor.status !== 'active' || (actor.role !== 'admin' && actor.role !== 'owner')) {
+    throw makeForbiddenError_('Akses ditolak: hanya Admin atau Owner aktif yang boleh mendaftarkan user.');
+  }
+
+  const email = normalizeEmail_(payload.email);
+  const name = String(payload.name || '').trim();
+  const role = String(payload.role || 'viewer').trim().toLowerCase();
+  const picName = String(payload.picName || '').trim();
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error('Format email tidak valid.');
+  }
+  if (role === 'owner') {
+    throw makeForbiddenError_('Role Owner tidak bisa diberikan melalui pendaftaran user. Gunakan Pindahkan Ownership.');
+  }
+  if (['admin', 'drafter', 'viewer'].indexOf(role) === -1) {
+    throw new Error('Role tidak valid. Pilih admin, drafter, atau viewer.');
+  }
+  if (role === 'drafter') {
+    if (!picName || CFG.PIC_DRAFTER.indexOf(picName) === -1) {
+      throw new Error('Untuk role Drafter, pilih nama PIC dari daftar CFG.PIC_DRAFTER.');
+    }
+  }
+
+  const existing = findUserInSheet_(uss, email);
+  if (existing) {
+    throw new Error('Email "' + email + '" sudah terdaftar (status: ' + existing.status + ').');
+  }
+
+  const sh = pastikanSheetUsers_(uss);
+  const now = formatTanggal_(new Date());
+  const storedPic = role === 'drafter' ? picName : '';
+  sh.getRange(sh.getLastRow() + 1, 1, 1, USER_HEADER.length).setValues([[
+    email,
+    name || email.split('@')[0],
+    role,
+    'active',
+    storedPic,
+    now,
+    now,
+    actor.email,
+    ''
+  ]]);
+
+  catatUserAudit_(
+    uss,
+    actor.email,
+    'createUser',
+    email,
+    'Role: ' + role + ' | Status: active' + (storedPic ? (' | PIC: ' + storedPic) : '')
+  );
+
+  return { ok: true, user: findUserInSheet_(uss, email), picList: CFG.PIC_DRAFTER };
+}
+
+function apiUpdateUser_(uss, payload, reqRole, reqActor) {
+  const actorEmail = normalizeEmail_(payload.actorEmail || reqActor);
+  const actor = findUserInSheet_(uss, actorEmail);
+  if (!actor || actor.status !== 'active' || (actor.role !== 'admin' && actor.role !== 'owner')) {
+    throw makeForbiddenError_('Akses ditolak: hanya Admin atau Owner aktif yang boleh mengelola user.');
+  }
+
+  const targetEmail = normalizeEmail_(payload.email);
+  if (!targetEmail) throw new Error('Email user tujuan wajib diisi.');
+  const target = findUserInSheet_(uss, targetEmail);
+  if (!target) throw new Error('User "' + targetEmail + '" tidak ditemukan.');
+
+  if (target.role === 'owner') {
+    throw makeForbiddenError_('Akun Owner tidak dapat diubah, dinonaktifkan, ditolak, atau diturunkan rolenya.');
+  }
+
+  let newRole = target.role;
+  let newStatus = target.status;
+  let newPic = target.picName;
+  let newName = target.name;
+  const diffs = [];
+
+  if (payload.name !== undefined) {
+    const candidateName = String(payload.name || '').trim();
+    if (candidateName && candidateName !== target.name) {
+      newName = candidateName;
+      diffs.push('Nama: "' + target.name + '" -> "' + newName + '"');
+    }
+  }
+
+  if (payload.role !== undefined) {
+    const candidateRole = String(payload.role || '').trim().toLowerCase();
+    if (candidateRole === 'owner') {
+      throw makeForbiddenError_('Tidak dapat menetapkan role Owner di sini. Gunakan Pindahkan Ownership.');
+    }
+    if (['admin', 'drafter', 'viewer'].indexOf(candidateRole) === -1) {
+      throw new Error('Role tidak valid.');
+    }
+    if (candidateRole !== target.role) {
+      newRole = candidateRole;
+      diffs.push('Role: ' + target.role + ' -> ' + newRole);
+    }
+  }
+
+  if (payload.status !== undefined) {
+    const candidateStatus = String(payload.status || '').trim().toLowerCase();
+    if (VALID_STATUSES.indexOf(candidateStatus) === -1) {
+      throw new Error('Status tidak valid.');
+    }
+    if (candidateStatus !== target.status) {
+      newStatus = candidateStatus;
+      diffs.push('Status: ' + target.status + ' -> ' + newStatus);
+    }
+  }
+
+  if (actor.email === target.email && newStatus !== 'active') {
+    throw makeForbiddenError_('Anda tidak dapat menonaktifkan atau menolak akun Anda sendiri.');
+  }
+
+  if (payload.picName !== undefined) {
+    newPic = String(payload.picName || '').trim();
+  }
+  if (newRole === 'drafter') {
+    if (!newPic || CFG.PIC_DRAFTER.indexOf(newPic) === -1) {
+      throw new Error('Untuk role Drafter, pilih nama PIC dari daftar CFG.PIC_DRAFTER.');
+    }
+  } else {
+    newPic = '';
+  }
+  if (newPic !== target.picName) {
+    diffs.push('PIC: "' + (target.picName || '-') + '" -> "' + (newPic || '-') + '"');
+  }
+
+  const sh = pastikanSheetUsers_(uss);
+  const now = formatTanggal_(new Date());
+  sh.getRange(target.row, 2).setValue(newName);
+  sh.getRange(target.row, 3).setValue(newRole);
+  sh.getRange(target.row, 4).setValue(newStatus);
+  sh.getRange(target.row, 5).setValue(newPic);
+  sh.getRange(target.row, 7).setValue(now);
+  sh.getRange(target.row, 8).setValue(actor.email);
+
+  catatUserAudit_(uss, actor.email, 'updateUser', target.email, diffs.length ? diffs.join('; ') : 'Tidak ada perubahan');
+
+  return { ok: true, user: findUserInSheet_(uss, target.email), picList: CFG.PIC_DRAFTER };
+}
+
+function apiTransferOwnership_(uss, payload, reqRole, reqActor) {
+  const actorEmail = normalizeEmail_(payload.actorEmail || reqActor);
+  const actor = findUserInSheet_(uss, actorEmail);
+  if (!actor || actor.status !== 'active' || actor.role !== 'owner') {
+    throw makeForbiddenError_('Akses ditolak: hanya Owner aktif yang dapat memindahkan ownership.');
+  }
+
+  const targetEmail = normalizeEmail_(payload.targetEmail);
+  if (!targetEmail) throw new Error('Email penerima ownership wajib diisi.');
+  if (targetEmail === actor.email) {
+    throw new Error('Anda sudah menjadi Owner.');
+  }
+
+  const target = findUserInSheet_(uss, targetEmail);
+  if (!target) throw new Error('Akun tujuan "' + targetEmail + '" tidak ditemukan.');
+  if (target.status !== 'active') {
+    throw new Error('Ownership hanya dapat dipindahkan ke akun yang berstatus aktif.');
+  }
+
+  const sh = pastikanSheetUsers_(uss);
+  const now = formatTanggal_(new Date());
+
+  // Pastikan tepat satu Owner: target -> owner, owner lama -> admin
+  sh.getRange(target.row, 3).setValue('owner');
+  sh.getRange(target.row, 5).setValue('');
+  sh.getRange(target.row, 7).setValue(now);
+  sh.getRange(target.row, 8).setValue(actor.email);
+
+  sh.getRange(actor.row, 3).setValue('admin');
+  sh.getRange(actor.row, 7).setValue(now);
+  sh.getRange(actor.row, 8).setValue(actor.email);
+
+  catatUserAudit_(
+    uss,
+    actor.email,
+    'transferOwnership',
+    target.email,
+    'Ownership dipindahkan dari ' + actor.email + ' -> ' + target.email + ' (Owner lama menjadi Admin)'
+  );
+
+  return {
+    ok: true,
+    oldOwner: findUserInSheet_(uss, actor.email),
+    newOwner: findUserInSheet_(uss, target.email)
+  };
 }
 
 /* ---------- FUNGSI BANTU UJI MANUAL DI EDITOR APPS SCRIPT ---------- */

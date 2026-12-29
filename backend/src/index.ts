@@ -4,13 +4,16 @@ import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { config, validateConfig } from './config';
+import { verifyCsrf, verifyOrigin } from './middleware/auth';
 import authRoutes from './routes/auth';
+import adminRoutes from './routes/admin';
 import emailMitraRoutes from './routes/emailMitra';
 import auditRoutes from './routes/audit';
 
 validateConfig();
 
 const app = express();
+app.set('trust proxy', 1);
 
 app.use(
   cors({
@@ -23,11 +26,20 @@ app.use(cookieParser());
 
 // Health check sederhana
 app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({ ok: true, service: 'obl-backend', gmailDraftLinkMode: config.gmailDraftLinkMode });
+  res.json({
+    ok: true,
+    service: 'obl-backend',
+    gmailDraftLinkMode: config.gmailDraftLinkMode,
+    googleAuthConfigured: Boolean(config.googleClientId && !config.googleClientId.includes('GANTI_'))
+  });
 });
+
+// Perlindungan CSRF & Origin pada seluruh mutasi API
+app.use('/api', verifyOrigin, verifyCsrf);
 
 // Route API
 app.use('/api/auth', authRoutes);
+app.use('/api/admin', adminRoutes);
 app.use('/api/email-mitra', emailMitraRoutes);
 app.use('/api/audit', auditRoutes);
 
@@ -57,4 +69,5 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
 app.listen(config.port, () => {
   console.log(`Server OBL Backend berjalan di http://localhost:${config.port}`);
   console.log(`Mode link draft Gmail: ${config.gmailDraftLinkMode}`);
+  console.log(`Cookie Secure: ${config.cookieSecure}`);
 });

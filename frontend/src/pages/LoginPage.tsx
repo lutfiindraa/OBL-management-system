@@ -1,38 +1,115 @@
-import { FormEvent, useState } from 'react';
-import { AlertCircle, Loader2, Lock } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertCircle, Loader2, ShieldCheck } from 'lucide-react';
 import { api } from '../api/client';
 import { AuthUser } from '../modules/otomasi/tracking-email-mitra/types';
+
+declare global {
+  interface Window {
+    google?: {
+      accounts: {
+        id: {
+          initialize: (cfg: {
+            client_id: string;
+            callback: (res: { credential?: string }) => void;
+            auto_select?: boolean;
+            cancel_on_tap_outside?: boolean;
+          }) => void;
+          renderButton: (
+            el: HTMLElement,
+            options: {
+              theme?: 'outline' | 'filled_blue' | 'filled_black';
+              size?: 'large' | 'medium' | 'small';
+              shape?: 'rectangular' | 'pill' | 'circle' | 'square';
+              text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin';
+              width?: number;
+              locale?: string;
+            }
+          ) => void;
+        };
+      };
+    };
+  }
+}
 
 interface LoginPageProps {
   onSuccess: (user: AuthUser) => void;
   initialMessage?: string;
 }
 
+const GOOGLE_CLIENT_ID = String(import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+
 export function LoginPage({ onSuccess, initialMessage }: LoginPageProps) {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const buttonContainerRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(false);
+  const [gsiReady, setGsiReady] = useState(false);
   const [error, setError] = useState(initialMessage || '');
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError('');
+  const isClientConfigured = Boolean(GOOGLE_CLIENT_ID && !GOOGLE_CLIENT_ID.includes('GANTI_'));
 
-    if (!username.trim() || !password) {
-      setError('Mohon isi username dan password Anda.');
-      return;
+  useEffect(() => {
+    setError(initialMessage || '');
+  }, [initialMessage]);
+
+  useEffect(() => {
+    if (!isClientConfigured) return;
+
+    let cancelled = false;
+    let pollTimer: number | undefined;
+
+    const handleCredential = async (response: { credential?: string }) => {
+      const credential = String(response?.credential || '').trim();
+      if (!credential) {
+        setError('Login Google tidak mengembalikan token. Silakan coba lagi.');
+        return;
+      }
+      setError('');
+      setLoading(true);
+      try {
+        const res = await api.googleLogin(credential);
+        if (!cancelled) onSuccess(res.user);
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Gagal verifikasi login Google.');
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    const initGoogle = () => {
+      if (cancelled || !window.google?.accounts?.id || !buttonContainerRef.current) return false;
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: handleCredential,
+        auto_select: false,
+        cancel_on_tap_outside: true
+      });
+      buttonContainerRef.current.innerHTML = '';
+      window.google.accounts.id.renderButton(buttonContainerRef.current, {
+        theme: 'outline',
+        size: 'large',
+        shape: 'rectangular',
+        text: 'signin_with',
+        width: 320,
+        locale: 'id'
+      });
+      setGsiReady(true);
+      return true;
+    };
+
+    if (!initGoogle()) {
+      pollTimer = window.setInterval(() => {
+        if (initGoogle() && pollTimer !== undefined) {
+          window.clearInterval(pollTimer);
+        }
+      }, 200);
     }
 
-    setLoading(true);
-    try {
-      const res = await api.login(username.trim(), password);
-      onSuccess(res.user);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal login. Silakan coba lagi.');
-    } finally {
-      setLoading(false);
-    }
-  };
+    return () => {
+      cancelled = true;
+      if (pollTimer !== undefined) window.clearInterval(pollTimer);
+    };
+  }, [isClientConfigured, onSuccess]);
 
   return (
     <div className="login-shell">
@@ -54,16 +131,28 @@ export function LoginPage({ onSuccess, initialMessage }: LoginPageProps) {
         </div>
 
         <div className="login-brand-footer">
-          Database utama: Google Sheets · Semua aktivitas tombol tercatat otomatis di Audit_Log
+          Database utama: Google Sheets · Akses dikendalikan melalui Login Google &amp; persetujuan Admin
         </div>
       </section>
 
       <section className="login-panel">
         <div className="login-card">
-          <h2>Masuk ke Akun Anda</h2>
+          <h2>Masuk dengan Google</h2>
           <p className="subtitle">
-            Gunakan akun tim yang sudah didaftarkan (admin atau nama drafter).
+            Gunakan akun Google Anda. Akun baru akan masuk status <b>Menunggu Persetujuan</b> hingga diaktifkan oleh Admin.
           </p>
+
+          {!isClientConfigured && (
+            <div className="alert alert-warning" style={{ marginBottom: 18 }}>
+              <div className="alert-body">
+                <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                <span>
+                  <code>VITE_GOOGLE_CLIENT_ID</code> belum diatur di <code>frontend/.env</code>.
+                  Isi terlebih dahulu lalu jalankan ulang dev server.
+                </span>
+              </div>
+            </div>
+          )}
 
           {error && (
             <div className="alert alert-error" style={{ marginBottom: 18 }}>
@@ -74,55 +163,29 @@ export function LoginPage({ onSuccess, initialMessage }: LoginPageProps) {
             </div>
           )}
 
-          <form onSubmit={handleSubmit}>
-            <div className="field">
-              <label htmlFor="username">Username</label>
-              <input
-                id="username"
-                className="input"
-                type="text"
-                autoComplete="username"
-                placeholder="Contoh: Lutfi atau admin"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                disabled={loading}
-                autoFocus
-              />
-            </div>
+          <div className="google-login-box">
+            {loading ? (
+              <div className="google-login-loading">
+                <Loader2 size={18} className="spin" color="var(--telkom-red)" />
+                <span>Memverifikasi akun Google...</span>
+              </div>
+            ) : (
+              <div ref={buttonContainerRef} className="google-button-mount" />
+            )}
+            {isClientConfigured && !gsiReady && !loading && (
+              <div className="google-login-loading" style={{ fontSize: 12.5 }}>
+                <Loader2 size={15} className="spin" />
+                <span>Memuat tombol Sign in with Google...</span>
+              </div>
+            )}
+          </div>
 
-            <div className="field">
-              <label htmlFor="password">Password</label>
-              <input
-                id="password"
-                className="input"
-                type="password"
-                autoComplete="current-password"
-                placeholder="Masukkan password Anda"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                disabled={loading}
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="btn btn-primary btn-block"
-              disabled={loading}
-              style={{ marginTop: 8 }}
-            >
-              {loading ? (
-                <>
-                  <Loader2 size={16} className="spin" />
-                  Memeriksa akun...
-                </>
-              ) : (
-                <>
-                  <Lock size={15} />
-                  Masuk
-                </>
-              )}
-            </button>
-          </form>
+          <div className="login-security-note">
+            <ShieldCheck size={16} />
+            <span>
+              Sesi login berlaku otomatis selama 24 jam dengan cookie aman HttpOnly dan perlindungan CSRF.
+            </span>
+          </div>
         </div>
       </section>
     </div>

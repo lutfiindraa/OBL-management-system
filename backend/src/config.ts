@@ -11,20 +11,33 @@ const gmailDraftLinkMode: GmailDraftLinkMode = validModes.includes(rawMode as Gm
   ? (rawMode as GmailDraftLinkMode)
   : 'fallback';
 
+const isProduction = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+const explicitCookieSecure = process.env.COOKIE_SECURE;
+const cookieSecure =
+  explicitCookieSecure !== undefined
+    ? String(explicitCookieSecure).toLowerCase() === 'true'
+    : isProduction;
+
 export const config = {
   port: Number(process.env.PORT || 3001),
+  isProduction,
   corsOrigin: (process.env.CORS_ORIGIN || 'http://localhost:5173')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
   jwtSecret: (process.env.JWT_SECRET || '').trim(),
-  cookieSecure: String(process.env.COOKIE_SECURE || 'false').toLowerCase() === 'true',
+  googleClientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
+  ownerEmail: (process.env.OWNER_EMAIL || '').trim().toLowerCase(),
+  cookieSecure,
   cookieName: 'obl_session',
+  csrfCookieName: 'obl_csrf',
+  csrfHeaderName: 'x-csrf-token',
+  sessionMaxAgeMs: 24 * 60 * 60 * 1000, // 24 jam
+  readAuthCacheTtlMs: 10 * 1000, // Maksimal 10 detik untuk operasi baca
   gasWebAppUrl: (process.env.GAS_WEB_APP_URL || '').trim(),
   gasApiToken: (process.env.GAS_API_TOKEN || '').trim(),
   gmailDraftLinkMode,
   gmailDraftFallbackUrl: 'https://mail.google.com/mail/u/0/#drafts',
-  usersFile: path.resolve(__dirname, '..', process.env.USERS_FILE || 'src/data/users.json'),
   frontendDistDir: path.resolve(__dirname, '../../frontend/dist')
 };
 
@@ -32,6 +45,12 @@ export function validateConfig(): void {
   const missing: string[] = [];
   if (!config.jwtSecret || config.jwtSecret.startsWith('GANTI_')) {
     missing.push('JWT_SECRET');
+  }
+  if (!config.googleClientId || config.googleClientId.includes('GANTI_')) {
+    missing.push('GOOGLE_CLIENT_ID');
+  }
+  if (!config.ownerEmail || config.ownerEmail.includes('GANTI_')) {
+    missing.push('OWNER_EMAIL');
   }
   if (!config.gasWebAppUrl || config.gasWebAppUrl.includes('GANTI_')) {
     missing.push('GAS_WEB_APP_URL');

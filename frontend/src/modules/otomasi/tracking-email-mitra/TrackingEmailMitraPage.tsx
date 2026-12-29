@@ -52,11 +52,15 @@ function parseNumericNo(no: string): number {
 
 export function TrackingEmailMitraPage({
   user,
-  onSessionExpired
+  onSessionExpired,
+  onAccountBlocked
 }: {
   user: AuthUser;
   onSessionExpired: (msg?: string) => void;
+  onAccountBlocked?: () => Promise<void>;
 }) {
+  const isViewer = user.role === 'viewer';
+  const defaultPicForAdd = user.role === 'drafter' ? user.picName : '';
   const [rows, setRows] = useState<EmailMitraRow[]>([]);
   const [summary, setSummary] = useState<Record<string, number>>({});
   const [options, setOptions] = useState({
@@ -136,6 +140,10 @@ export function TrackingEmailMitraPage({
           onSessionExpired(err.message);
           return;
         }
+        if (err instanceof ApiError && err.status === 403 && err.accountStatus && onAccountBlocked) {
+          await onAccountBlocked();
+          return;
+        }
         if (!silent) {
           setNotice({
             type: 'error',
@@ -146,7 +154,7 @@ export function TrackingEmailMitraPage({
         if (isMountedRef.current && !silent) setLoading(false);
       }
     },
-    [applyListData, onSessionExpired]
+    [applyListData, onSessionExpired, onAccountBlocked]
   );
 
   useEffect(() => {
@@ -421,25 +429,29 @@ export function TrackingEmailMitraPage({
             </span>
           </div>
 
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={isBusy}
-            onClick={handleRefreshAll}
-          >
-            {busyGlobal ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
-            Refresh Semua
-          </button>
+          {!isViewer && (
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={isBusy}
+                onClick={handleRefreshAll}
+              >
+                {busyGlobal ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
+                Refresh Semua
+              </button>
 
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={isBusy}
-            onClick={() => setAddOpen(true)}
-          >
-            <Plus size={15} />
-            Tambah Baris
-          </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={isBusy}
+                onClick={() => setAddOpen(true)}
+              >
+                <Plus size={15} />
+                Tambah Baris
+              </button>
+            </>
+          )}
         </div>
       </header>
 
@@ -575,6 +587,8 @@ export function TrackingEmailMitraPage({
       <AddRowModal
         open={addOpen}
         picList={picList}
+        defaultPic={defaultPicForAdd}
+        lockPic={user.role === 'drafter' && Boolean(user.picName)}
         onClose={() => setAddOpen(false)}
         onCreated={async (created) => {
           setNotice({

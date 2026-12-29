@@ -1,25 +1,43 @@
 import {
+  AdminUsersResponse,
   AuthUser,
   CreateDraftResponse,
   DeleteRowResponse,
   ListRowsResponse,
   ProyekInfo,
-  SingleRowResponse
+  SingleRowResponse,
+  TrackingAuditEntry,
+  UserAuditEntry,
+  UserRole,
+  UserStatus
 } from '../modules/otomasi/tracking-email-mitra/types';
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code?: string;
+  accountStatus?: UserStatus;
+  constructor(message: string, status: number, code?: string, accountStatus?: UserStatus) {
     super(message);
     this.status = status;
+    this.code = code;
+    this.accountStatus = accountStatus;
   }
+}
+
+const CSRF_COOKIE_NAME = 'obl_csrf';
+const CSRF_HEADER_NAME = 'X-CSRF-Token';
+
+function readCookie(name: string): string {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${escaped}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : '';
 }
 
 function friendlyMessage(raw: string | undefined, status: number): string {
   const msg = (raw || '').trim();
 
   if (status === 401) {
-    return msg || 'Sesi login Anda sudah berakhir. Silakan login kembali.';
+    return msg || 'Sesi login Anda sudah berakhir. Silakan login kembali dengan Google.';
   }
   if (status === 403) {
     return msg || 'Anda tidak memiliki izin untuk melakukan tindakan ini.';
@@ -40,15 +58,24 @@ function friendlyMessage(raw: string | undefined, status: number): string {
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
+  const isMutating = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+  const csrfToken = readCookie(CSRF_COOKIE_NAME);
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options.headers as Record<string, string>) || {})
+  };
+  if (isMutating && csrfToken && !path.startsWith('/api/auth/google')) {
+    headers[CSRF_HEADER_NAME] = csrfToken;
+  }
+
   let response: Response;
   try {
     response = await fetch(path, {
       ...options,
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(options.headers || {})
-      }
+      headers
     });
   } catch (err) {
     const raw = err instanceof Error ? err.message : undefined;
@@ -67,7 +94,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
   if (!response.ok || data.ok === false) {
     const rawError = typeof data.error === 'string' ? data.error : undefined;
-    throw new ApiError(friendlyMessage(rawError, response.status), response.status);
+    const code = typeof data.code === 'string' ? data.code : undefined;
+    const accountStatus =
+      typeof data.accountStatus === 'string' ? (data.accountStatus as UserStatus) : undefined;
+    throw new ApiError(friendlyMessage(rawError, response.status), response.status, code, accountStatus);
   }
 
   return data as T;
@@ -76,10 +106,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export const api = {
   getMe: () => request<{ ok: boolean; user: AuthUser }>('/api/auth/me'),
 
-  login: (username: string, password: string) =>
-    request<{ ok: boolean; user: AuthUser }>('/api/auth/login', {
+  googleLogin: (credential: string) =>
+    request<{ ok: boolean; user: AuthUser }>('/api/auth/google', {
       method: 'POST',
-      body: JSON.stringify({ username, password })
+      body: JSON.stringify({ credential })
     }),
 
   logout: () =>
@@ -149,5 +179,55 @@ export const api = {
     request<SingleRowResponse>('/api/email-mitra/cancel', {
       method: 'POST',
       body: JSON.stringify(payload)
-    })
+    }),
+
+  // ---------- ADMIN ----------
+  adminListUsers: () => request<AdminUsersResponse>('/api/admin/users'),
+
+  adminCreateUser: (payload: {
+    email: string;
+    name?: string;
+    role: Exclude<UserRole, 'owner'>;
+    picName?: string;
+  }) =>
+    request<{ ok: boolean; user: AuthUser; picList: string[] }>('/api/admin/users', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  adminUpdateUser: (
+    email: string,
+    payload: {
+      name?: string;
+      role?: Exclude<UserRole, 'owner'>;
+      status?: UserStatus;
+      picName?: string;
+    }
+  ) =>
+    request<{ ok: boolean; user: AuthUser; picList: string[] }>(
+      `/api/admin/users/${encodeURIComponent(email)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload)
+      }
+    ),
+
+  adminTransferOwnership: (payload: { targetEmail: string; confirmEmail: string }) =>
+    request<{ ok: boolean; oldOwner: AuthUser; newOwner: AuthUser }>(
+      '/api/admin/users/transfer-ownership',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }
+    ),
+
+  adminListUserAudit: (limit = 150) =>
+    request<{ ok: boolean; logs: UserAuditEntry[] }>(
+      `/api/admin/audit?scope=users&limit=${encodeURIComponent(String(limit))}`
+    ),
+
+  adminListTrackingAudit: (limit = 150) =>
+    request<{ ok: boolean; logs: TrackingAuditEntry[] }>(
+      `/api/admin/audit?scope=tracking&limit=${encodeURIComponent(String(limit))}`
+    )
 };

@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { api } from './api/client';
 import { ComingSoon } from './components/ComingSoon';
 import { Layout, RouteKey, SimpleHeader } from './components/Layout';
 import { TrackingEmailMitraPage } from './modules/otomasi/tracking-email-mitra/TrackingEmailMitraPage';
 import { AuthUser } from './modules/otomasi/tracking-email-mitra/types';
+import { AccountStatusPage } from './pages/AccountStatusPage';
+import { AdminPage } from './pages/AdminPage';
 import { LoginPage } from './pages/LoginPage';
 
 export default function App() {
@@ -12,13 +14,47 @@ export default function App() {
   const [checking, setChecking] = useState(true);
   const [sessionMessage, setSessionMessage] = useState('');
   const [activeRoute, setActiveRoute] = useState<RouteKey>('tracking-email-mitra');
+  const [pendingCount, setPendingCount] = useState(0);
+
+  const refreshMe = useCallback(async () => {
+    try {
+      const res = await api.getMe();
+      setUser(res.user);
+      if (res.user.status === 'active' && (res.user.role === 'owner' || res.user.role === 'admin')) {
+        try {
+          const usersRes = await api.adminListUsers();
+          setPendingCount(usersRes.pendingCount ?? 0);
+        } catch {
+          // abaikan error badge
+        }
+      } else {
+        setPendingCount(0);
+        if (activeRoute === 'admin') setActiveRoute('tracking-email-mitra');
+      }
+    } catch {
+      setUser(null);
+      setPendingCount(0);
+    }
+  }, [activeRoute]);
 
   useEffect(() => {
     let active = true;
     api
       .getMe()
-      .then((res) => {
-        if (active) setUser(res.user);
+      .then(async (res) => {
+        if (!active) return;
+        setUser(res.user);
+        if (
+          res.user.status === 'active' &&
+          (res.user.role === 'owner' || res.user.role === 'admin')
+        ) {
+          try {
+            const usersRes = await api.adminListUsers();
+            if (active) setPendingCount(usersRes.pendingCount ?? 0);
+          } catch {
+            // abaikan
+          }
+        }
       })
       .catch(() => {
         if (active) setUser(null);
@@ -38,14 +74,16 @@ export default function App() {
       // Tetap keluar di sisi tampilan
     }
     setUser(null);
+    setPendingCount(0);
     setSessionMessage('');
     setActiveRoute('tracking-email-mitra');
   };
 
-  const handleSessionExpired = (msg?: string) => {
+  const handleSessionExpired = useCallback((msg?: string) => {
     setUser(null);
-    setSessionMessage(msg || 'Sesi login Anda berakhir. Silakan login kembali.');
-  };
+    setPendingCount(0);
+    setSessionMessage(msg || 'Sesi login Anda berakhir. Silakan login kembali dengan Google.');
+  }, []);
 
   if (checking) {
     return (
@@ -60,17 +98,59 @@ export default function App() {
     return (
       <LoginPage
         initialMessage={sessionMessage}
-        onSuccess={(loggedInUser) => {
+        onSuccess={async (loggedInUser) => {
           setSessionMessage('');
           setUser(loggedInUser);
+          setActiveRoute('tracking-email-mitra');
+          if (
+            loggedInUser.status === 'active' &&
+            (loggedInUser.role === 'owner' || loggedInUser.role === 'admin')
+          ) {
+            try {
+              const usersRes = await api.adminListUsers();
+              setPendingCount(usersRes.pendingCount ?? 0);
+            } catch {
+              // abaikan
+            }
+          }
         }}
       />
     );
   }
 
+  // Akun pending, rejected, atau disabled tidak boleh mengakses sidebar maupun data apa pun
+  if (user.status !== 'active') {
+    return (
+      <AccountStatusPage
+        user={user}
+        onRefreshStatus={refreshMe}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  const canSeeAdmin = user.role === 'owner' || user.role === 'admin';
+
   const renderPage = () => {
+    if (activeRoute === 'admin' && canSeeAdmin) {
+      return (
+        <AdminPage
+          currentUser={user}
+          onSessionExpired={handleSessionExpired}
+          onCurrentUserChanged={refreshMe}
+          onPendingCountChange={setPendingCount}
+        />
+      );
+    }
+
     if (activeRoute === 'tracking-email-mitra') {
-      return <TrackingEmailMitraPage user={user} onSessionExpired={handleSessionExpired} />;
+      return (
+        <TrackingEmailMitraPage
+          user={user}
+          onSessionExpired={handleSessionExpired}
+          onAccountBlocked={refreshMe}
+        />
+      );
     }
 
     if (activeRoute.startsWith('monitoring-obl-')) {
@@ -132,6 +212,7 @@ export default function App() {
     <Layout
       user={user}
       activeRoute={activeRoute}
+      pendingCount={pendingCount}
       onNavigate={setActiveRoute}
       onLogout={handleLogout}
     >

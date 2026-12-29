@@ -15,7 +15,7 @@ import {
   XCircle
 } from 'lucide-react';
 import { SeleksiBadge, StatusBadge, TahapBadge } from '../../../components/StatusBadge';
-import { EmailMitraRow } from './types';
+import { EmailMitraRow, UserRole } from './types';
 
 export type SortKey = 'no_desc' | 'no_asc' | 'row_desc' | 'row_asc';
 
@@ -25,7 +25,7 @@ interface DataTableProps {
   loading: boolean;
   busyGlobal: boolean;
   busyRowKey: string | null;
-  userRole: 'admin' | 'drafter';
+  userRole: UserRole;
   sort: SortKey;
   onSortChange: (next: SortKey) => void;
   onDraft: (row: EmailMitraRow, tahap: 'P3' | 'P7') => void;
@@ -72,6 +72,8 @@ export function DataTable({
   onOpenDetail
 }: DataTableProps) {
   const anyBusy = busyGlobal || busyRowKey !== null;
+  const isViewer = userRole === 'viewer';
+  const canDeleteSent = userRole === 'admin' || userRole === 'owner';
   const [openMenu, setOpenMenu] = useState<MenuPosition | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -211,8 +213,8 @@ export function DataTable({
                 <th className="col-status">Status &amp; Catatan</th>
                 <th className="col-seleksi">Seleksi</th>
                 <th className="col-hk">HK</th>
-                <th className="col-aksi-oto">Aksi Otomasi</th>
-                <th className="col-aksi-lanjut">Aksi Lanjutan</th>
+                {!isViewer && <th className="col-aksi-oto">Aksi Otomasi</th>}
+                <th className="col-aksi-lanjut">{isViewer ? 'Detail' : 'Aksi Lanjutan'}</th>
               </tr>
             </thead>
             <tbody>
@@ -311,52 +313,56 @@ export function DataTable({
                       </div>
                     </td>
 
-                    <td className="col-aksi-oto">
-                      <div className="oto-actions">
-                        <button
-                          type="button"
-                          className="btn btn-p3 btn-sm btn-action-oto"
-                          disabled={anyBusy || isWaiting}
-                          onClick={() => onDraft(r, 'P3')}
-                          title={
-                            isWaiting
-                              ? 'Siklus aktif belum dibalas. Tunggu balasan dulu.'
-                              : 'Buat Draft email P3 (SPH)'
-                          }
-                        >
-                          {isThisBusy ? <Loader2 size={12} className="spin" /> : <Mail size={12} />}
-                          DRAFT P3
-                        </button>
+                    {!isViewer && (
+                      <td className="col-aksi-oto">
+                        <div className="oto-actions">
+                          <button
+                            type="button"
+                            className="btn btn-p3 btn-sm btn-action-oto"
+                            disabled={anyBusy || isWaiting}
+                            onClick={() => onDraft(r, 'P3')}
+                            title={
+                              isWaiting
+                                ? 'Siklus aktif belum dibalas. Tunggu balasan dulu.'
+                                : 'Buat Draft email P3 (SPH)'
+                            }
+                          >
+                            {isThisBusy ? <Loader2 size={12} className="spin" /> : <Mail size={12} />}
+                            DRAFT P3
+                          </button>
 
-                        <button
-                          type="button"
-                          className="btn btn-p7 btn-sm btn-action-oto"
-                          disabled={anyBusy || isWaiting}
-                          onClick={() => onDraft(r, 'P7')}
-                          title={
-                            isWaiting
-                              ? 'Siklus aktif belum dibalas. Tunggu balasan dulu.'
-                              : 'Buat Draft email P7 (SKM)'
-                          }
-                        >
-                          <Mail size={12} />
-                          DRAFT P7
-                        </button>
-                      </div>
-                    </td>
+                          <button
+                            type="button"
+                            className="btn btn-p7 btn-sm btn-action-oto"
+                            disabled={anyBusy || isWaiting}
+                            onClick={() => onDraft(r, 'P7')}
+                            title={
+                              isWaiting
+                                ? 'Siklus aktif belum dibalas. Tunggu balasan dulu.'
+                                : 'Buat Draft email P7 (SKM)'
+                            }
+                          >
+                            <Mail size={12} />
+                            DRAFT P7
+                          </button>
+                        </div>
+                      </td>
+                    )}
 
                     <td className="col-aksi-lanjut">
                       <div className="icon-actions">
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          disabled={anyBusy}
-                          onClick={() => onRefreshRow(r)}
-                          title="Refresh status balasan email baris ini"
-                          aria-label="Refresh baris"
-                        >
-                          <RefreshCw size={15} className={isThisBusy ? 'spin' : ''} />
-                        </button>
+                        {!isViewer && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            disabled={anyBusy}
+                            onClick={() => onRefreshRow(r)}
+                            title="Refresh status balasan email baris ini"
+                            aria-label="Refresh baris"
+                          >
+                            <RefreshCw size={15} className={isThisBusy ? 'spin' : ''} />
+                          </button>
+                        )}
 
                         <button
                           type="button"
@@ -368,30 +374,34 @@ export function DataTable({
                           <Eye size={15} />
                         </button>
 
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          disabled={anyBusy}
-                          onClick={() => onEditRow(r)}
-                          title="Edit baris ini"
-                          aria-label="Edit baris"
-                        >
-                          <Pencil size={15} />
-                        </button>
+                        {!isViewer && (
+                          <>
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              disabled={anyBusy}
+                              onClick={() => onEditRow(r)}
+                              title="Edit baris ini"
+                              aria-label="Edit baris"
+                            >
+                              <Pencil size={15} />
+                            </button>
 
-                        <button
-                          type="button"
-                          className={`icon-btn ${openMenu?.key === key ? 'active' : ''}`}
-                          data-row-menu-trigger="true"
-                          disabled={anyBusy}
-                          onClick={(e) => handleOpenMenu(r, e.currentTarget)}
-                          title="Menu lainnya"
-                          aria-label="Menu lainnya"
-                          aria-haspopup="menu"
-                          aria-expanded={openMenu?.key === key}
-                        >
-                          <MoreVertical size={15} />
-                        </button>
+                            <button
+                              type="button"
+                              className={`icon-btn ${openMenu?.key === key ? 'active' : ''}`}
+                              data-row-menu-trigger="true"
+                              disabled={anyBusy}
+                              onClick={(e) => handleOpenMenu(r, e.currentTarget)}
+                              title="Menu lainnya"
+                              aria-label="Menu lainnya"
+                              aria-haspopup="menu"
+                              aria-expanded={openMenu?.key === key}
+                            >
+                              <MoreVertical size={15} />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -431,7 +441,7 @@ export function DataTable({
             )}
 
             {(() => {
-              const deleteBlocked = openMenu.row.pernahTerkirim && userRole !== 'admin';
+              const deleteBlocked = openMenu.row.pernahTerkirim && !canDeleteSent;
               return (
                 <button
                   type="button"
@@ -440,7 +450,7 @@ export function DataTable({
                   disabled={deleteBlocked}
                   title={
                     deleteBlocked
-                      ? 'Hanya admin yang boleh menghapus baris yang sudah pernah terkirim.'
+                      ? 'Hanya Admin atau Owner yang boleh menghapus baris yang sudah pernah terkirim.'
                       : 'Arsipkan lalu hapus baris ini'
                   }
                   onClick={() => {

@@ -9,7 +9,8 @@ import {
   FileSpreadsheet,
   LogOut,
   Mail,
-  Send
+  Send,
+  Shield
 } from 'lucide-react';
 import { AuthUser } from '../modules/otomasi/tracking-email-mitra/types';
 
@@ -23,11 +24,13 @@ export type RouteKey =
   | 'monitoring-obl-5'
   | 'monitoring-obl-6'
   | 'npk'
-  | 'precise';
+  | 'precise'
+  | 'admin';
 
 interface LayoutProps {
   user: AuthUser;
   activeRoute: RouteKey;
+  pendingCount?: number;
   onNavigate: (route: RouteKey) => void;
   onLogout: () => void;
   children: ReactNode;
@@ -44,7 +47,14 @@ const OBL_SUBPAGES: Array<{ key: RouteKey; label: string }> = [
   { key: 'monitoring-obl-6', label: 'Monitoring OBL 6' }
 ];
 
-export function Layout({ user, activeRoute, onNavigate, onLogout, children }: LayoutProps) {
+export function Layout({
+  user,
+  activeRoute,
+  pendingCount = 0,
+  onNavigate,
+  onLogout,
+  children
+}: LayoutProps) {
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
@@ -53,7 +63,9 @@ export function Layout({ user, activeRoute, onNavigate, onLogout, children }: La
     }
   });
   const [oblOpen, setOblOpen] = useState<boolean>(activeRoute.startsWith('monitoring-obl'));
-  const initials = (user.displayName || user.username || 'U').slice(0, 2).toUpperCase();
+  const displayName = user.name || user.email;
+  const initials = displayName.slice(0, 2).toUpperCase();
+  const canSeeAdmin = user.role === 'owner' || user.role === 'admin';
 
   useEffect(() => {
     try {
@@ -87,120 +99,143 @@ export function Layout({ user, activeRoute, onNavigate, onLogout, children }: La
             </div>
           </div>
 
-        <nav className="sidebar-nav">
-          {/* ANALITIK */}
-          <div>
-            {!collapsed && <div className="nav-section-label">Analitik</div>}
-            <div className="nav-list">
-              <button
-                type="button"
-                className={`nav-item ${activeRoute.startsWith('monitoring-obl') ? 'active' : ''}`}
-                onClick={handleOblClick}
-                title="Monitoring OBL"
-              >
-                <span className="nav-item-left">
-                  <BarChart3 size={18} />
-                  {!collapsed && <span>Monitoring OBL</span>}
-                </span>
-                {!collapsed && (oblOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />)}
-              </button>
+          <nav className="sidebar-nav">
+            {/* ANALITIK */}
+            <div>
+              {!collapsed && <div className="nav-section-label">Analitik</div>}
+              <div className="nav-list">
+                <button
+                  type="button"
+                  className={`nav-item ${activeRoute.startsWith('monitoring-obl') ? 'active' : ''}`}
+                  onClick={handleOblClick}
+                  title="Monitoring OBL"
+                >
+                  <span className="nav-item-left">
+                    <BarChart3 size={18} />
+                    {!collapsed && <span>Monitoring OBL</span>}
+                  </span>
+                  {!collapsed && (oblOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />)}
+                </button>
 
-              {!collapsed && oblOpen && (
-                <div className="nav-sublist">
-                  {OBL_SUBPAGES.map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      className={`nav-subitem ${activeRoute === item.key ? 'active' : ''}`}
-                      onClick={() => onNavigate(item.key)}
-                      title={item.label}
-                    >
-                      <span>{item.label}</span>
-                    </button>
-                  ))}
+                {!collapsed && oblOpen && (
+                  <div className="nav-sublist">
+                    {OBL_SUBPAGES.map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className={`nav-subitem ${activeRoute === item.key ? 'active' : ''}`}
+                        onClick={() => onNavigate(item.key)}
+                        title={item.label}
+                      >
+                        <span>{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className={`nav-item ${activeRoute === 'npk' ? 'active' : ''}`}
+                  onClick={() => onNavigate('npk')}
+                  title="NPK"
+                >
+                  <span className="nav-item-left">
+                    <FileSpreadsheet size={18} />
+                    {!collapsed && <span>NPK</span>}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`nav-item ${activeRoute === 'precise' ? 'active' : ''}`}
+                  onClick={() => onNavigate('precise')}
+                  title="PRECISE"
+                >
+                  <span className="nav-item-left">
+                    <FileCheck2 size={18} />
+                    {!collapsed && <span>PRECISE</span>}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* OTOMASI */}
+            <div>
+              {!collapsed && <div className="nav-section-label">Otomasi</div>}
+              <div className="nav-list">
+                <button
+                  type="button"
+                  className={`nav-item ${activeRoute === 'tracking-email-mitra' ? 'active' : ''}`}
+                  onClick={() => onNavigate('tracking-email-mitra')}
+                  title="Tracking Email Mitra"
+                >
+                  <span className="nav-item-left">
+                    <Mail size={18} />
+                    {!collapsed && <span>Tracking Email Mitra</span>}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`nav-item ${activeRoute === 'handover-pm' ? 'active' : ''}`}
+                  onClick={() => onNavigate('handover-pm')}
+                  title="Handover PM"
+                >
+                  <span className="nav-item-left">
+                    <Send size={18} />
+                    {!collapsed && <span>Handover PM</span>}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* ADMIN (hanya Owner dan Admin) */}
+            {canSeeAdmin && (
+              <div>
+                {!collapsed && <div className="nav-section-label">Pengaturan</div>}
+                <div className="nav-list">
+                  <button
+                    type="button"
+                    className={`nav-item ${activeRoute === 'admin' ? 'active' : ''}`}
+                    onClick={() => onNavigate('admin')}
+                    title="Admin"
+                  >
+                    <span className="nav-item-left">
+                      <Shield size={18} />
+                      {!collapsed && <span>Admin</span>}
+                    </span>
+                    {!collapsed && pendingCount > 0 && (
+                      <span className="nav-badge-count">{pendingCount}</span>
+                    )}
+                  </button>
                 </div>
-              )}
+              </div>
+            )}
+          </nav>
 
+          <div className="sidebar-footer">
+            <div className="user-box">
+              <div className="user-info" title={`${displayName} (${user.email} · ${user.role})`}>
+                <div className="user-avatar">{initials}</div>
+                {!collapsed && (
+                  <div className="user-meta">
+                    <strong>{displayName}</strong>
+                    <span>{user.role}</span>
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
-                className={`nav-item ${activeRoute === 'npk' ? 'active' : ''}`}
-                onClick={() => onNavigate('npk')}
-                title="NPK"
+                className="btn-logout"
+                onClick={onLogout}
+                title="Keluar dari aplikasi"
+                aria-label="Keluar"
               >
-                <span className="nav-item-left">
-                  <FileSpreadsheet size={18} />
-                  {!collapsed && <span>NPK</span>}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                className={`nav-item ${activeRoute === 'precise' ? 'active' : ''}`}
-                onClick={() => onNavigate('precise')}
-                title="PRECISE"
-              >
-                <span className="nav-item-left">
-                  <FileCheck2 size={18} />
-                  {!collapsed && <span>PRECISE</span>}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {/* OTOMASI */}
-          <div>
-            {!collapsed && <div className="nav-section-label">Otomasi</div>}
-            <div className="nav-list">
-              <button
-                type="button"
-                className={`nav-item ${activeRoute === 'tracking-email-mitra' ? 'active' : ''}`}
-                onClick={() => onNavigate('tracking-email-mitra')}
-                title="Tracking Email Mitra"
-              >
-                <span className="nav-item-left">
-                  <Mail size={18} />
-                  {!collapsed && <span>Tracking Email Mitra</span>}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                className={`nav-item ${activeRoute === 'handover-pm' ? 'active' : ''}`}
-                onClick={() => onNavigate('handover-pm')}
-                title="Handover PM"
-              >
-                <span className="nav-item-left">
-                  <Send size={18} />
-                  {!collapsed && <span>Handover PM</span>}
-                </span>
+                <LogOut size={14} />
+                {!collapsed && <span>Keluar</span>}
               </button>
             </div>
           </div>
-        </nav>
-
-        <div className="sidebar-footer">
-          <div className="user-box">
-            <div className="user-info" title={`${user.displayName} (${user.role})`}>
-              <div className="user-avatar">{initials}</div>
-              {!collapsed && (
-                <div className="user-meta">
-                  <strong>{user.displayName}</strong>
-                  <span>{user.role}</span>
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              className="btn-logout"
-              onClick={onLogout}
-              title="Keluar dari aplikasi"
-              aria-label="Keluar"
-            >
-              <LogOut size={14} />
-              {!collapsed && <span>Keluar</span>}
-            </button>
-          </div>
-        </div>
         </aside>
 
         <button

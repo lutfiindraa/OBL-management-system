@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, Search, X } from 'lucide-react';
 import { api, ApiError } from '../../../api/client';
 import { EmailMitraRow, ProyekInfo } from './types';
@@ -6,6 +6,8 @@ import { EmailMitraRow, ProyekInfo } from './types';
 interface AddRowModalProps {
   open: boolean;
   picList: string[];
+  defaultPic?: string;
+  lockPic?: boolean;
   onClose: () => void;
   onCreated: (row: EmailMitraRow) => void;
   onSessionExpired: (msg?: string) => void;
@@ -14,6 +16,8 @@ interface AddRowModalProps {
 export function AddRowModal({
   open,
   picList,
+  defaultPic = '',
+  lockPic = false,
   onClose,
   onCreated,
   onSessionExpired
@@ -23,11 +27,17 @@ export function AddRowModal({
   const [mitra, setMitra] = useState('');
   const [email, setEmail] = useState('');
   const [cc, setCc] = useState('');
-  const [pic, setPic] = useState(picList[0] || '');
+  const [pic, setPic] = useState(defaultPic || picList[0] || '');
 
   const [lookupLoading, setLookupLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (open) {
+      setPic(defaultPic || picList[0] || '');
+    }
+  }, [open, defaultPic, picList]);
 
   if (!open) return null;
 
@@ -37,7 +47,7 @@ export function AddRowModal({
     setMitra('');
     setEmail('');
     setCc('');
-    setPic(picList[0] || '');
+    setPic(defaultPic || picList[0] || '');
     setError('');
     onClose();
   };
@@ -228,7 +238,7 @@ export function AddRowModal({
                   className="select"
                   value={pic}
                   onChange={(e) => setPic(e.target.value)}
-                  disabled={submitting}
+                  disabled={submitting || lockPic}
                 >
                   <option value="">-- Pilih PIC --</option>
                   {picList.map((name) => (
@@ -237,6 +247,9 @@ export function AddRowModal({
                     </option>
                   ))}
                 </select>
+                {lockPic && (
+                  <span className="hint">Terisi otomatis sesuai akun Drafter Anda.</span>
+                )}
               </div>
             </div>
 

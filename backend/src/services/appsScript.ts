@@ -79,7 +79,7 @@ export async function callAppsScript(
         token: config.gasApiToken,
         action,
         user,
-        role: role || 'drafter',
+        role: role || 'viewer',
         payload
       }),
       redirect: 'follow',
